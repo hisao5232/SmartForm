@@ -6,6 +6,7 @@ Gemini APIを使ったOCR解析サービス。
 このファイルはGemini呼び出しと全体の流れの制御のみを担う。
 """
 
+import logging
 import json
 from google import genai
 from google.genai import types
@@ -53,6 +54,8 @@ class GeminiService:
 
         try:
             result = json.loads(response.text)
+            # どのページを対象にしたか／読み飛ばしたかをログに残す（誤判定の調査用）
+            logging.info(f"OCR page classification: {result.get('pages')}")
         except (json.JSONDecodeError, AttributeError) as e:
             raise PermanentError(f"Geminiの応答をJSONとして解釈できませんでした: {e}") from e
 

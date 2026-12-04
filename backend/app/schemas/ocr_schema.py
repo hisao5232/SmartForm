@@ -107,7 +107,10 @@ class ExtractedData(BaseModel):
     )
     mileage: Optional[str] = Field(default=None, description="走行距離 (例: 10km)")
     total_amount: Optional[str] = Field(default=None, description="請求金額")
-    parts_list: List[PartItem] = Field(default_factory=list, description="使用部品のリスト")
+    parts_list: List[PartItem] = Field(
+        default_factory=list,
+        description="使用部品のリスト。複数ページある場合は、続きのシートを含む全ページの行をページ順・行順にすべて統合する"
+    )
     total_purchase_amount: Optional[str] = Field(
         default=None,
         description="部品仕入合計 (各部品の仕入金額×個数を合計した金額)"
@@ -121,5 +124,20 @@ class ExtractedData(BaseModel):
 
 class OCRReportResponse(BaseModel):
     raw_text: str = Field(description="帳票全体の転記テキスト。読取順に改行区切りで出力")
+    extracted_data: ExtractedData
+
+class PageInfo(BaseModel):
+    page_number: int = Field(description="PDF内のページ番号（1始まり）")
+    title: Optional[str] = Field(
+        default=None,
+        description="ページ上部に印字されたタイトル（例: 修理報告書②、修理受品書、作業目標時間）"
+    )
+    used: bool = Field(description="修理報告書のシートとして抽出対象にしたらtrue、読み飛ばしたらfalse")
+
+
+class OCRReportResponse(BaseModel):
+    # pagesを先頭に置く: 先にページ判定をしてから抽出させるため、読み飛ばしの精度が上がる
+    pages: List[PageInfo] = Field(default_factory=list, description="各ページの種別と、抽出対象にしたかどうか")
+    raw_text: str = Field(description="抽出対象ページの転記テキスト。読取順に改行区切りで出力。対象外ページは含めない")
     extracted_data: ExtractedData
     

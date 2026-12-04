@@ -1,7 +1,9 @@
+import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.routers import ocr
 
+logging.basicConfig(level=logging.INFO)
 app = FastAPI(title="SmartForm Backend API")
 
 # 2. CORSミドルウェアの追加 (とりあえず全許可)
