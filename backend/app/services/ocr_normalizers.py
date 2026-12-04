@@ -144,7 +144,16 @@ def apply_all_normalizations(extracted: dict) -> dict:
         for part in parts_list:
             if isinstance(part, dict):
                 part["supplier"] = normalize_supplier(part.get("supplier"))
-
+        
+        # 合計はGeminiの暗算ではなく、統合後のリストからPython側で確定させる
+        for amount_key, total_key in (
+            ("purchase_amount", "total_purchase_amount"),
+            ("billing_amount", "total_billing_amount"),
+        ):
+            calculated = calculate_parts_total(parts_list, amount_key)
+            if calculated is not None:
+                extracted[total_key] = calculated
+                
         extracted["parts_list"] = parts_list
 
     return extracted
@@ -164,3 +173,35 @@ def classify_repair_location(site_name: Optional[str]) -> Optional[str]:
             return "on_site"
 
     return "dispatch"
+
+def to_number(value: Optional[str]) -> Optional[float]:
+    """'1,330' や '¥1330' を数値に変換。変換できなければNone"""
+    if not value:
+        return None
+    try:
+        return float(str(value).replace(",", "").replace("¥", "").strip())
+    except ValueError:
+        return None
+
+
+def calculate_parts_total(parts_list: list, amount_key: str) -> Optional[str]:
+    """
+    全ページ統合後のparts_listから（個数 × 金額）の合計を計算する。
+    金額が入っている行の個数が読めない場合は、誤った合計を出さないようNoneを返す
+    （その場合はGeminiの値をそのまま残す）。
+    """
+    total = 0.0
+    counted = 0
+    for part in parts_list:
+        if not isinstance(part, dict):
+            continue
+        amt = to_number(part.get(amount_key))
+        if amt is None:
+            continue  # 金額なしの行（請求金額が未記入など）は集計対象外
+        qty = to_number(part.get("quantity"))
+        if qty is None:
+            return None
+        total += qty * amt
+        counted += 1
+    return str(round(total)) if counted > 0 else None
+    
