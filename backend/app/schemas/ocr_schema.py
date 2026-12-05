@@ -38,12 +38,6 @@ class PartItem(BaseModel):
                     "記号が書かれている場合は、その記号ではなく、実際の値が記載されている直近の"
                     "上の段まで遡って同じ値を採用する"
     )
-    billing_amount: Optional[str] = Field(
-        default=None,
-        description="請求金額。欄に「〃」（ノノ字点）、「↓」などの矢印、縦の罫線など"
-                    "「上の段と同じ」を意味する記号が書かれている場合は、その記号ではなく、"
-                    "実際の値が記載されている直近の上の段まで遡って同じ値を採用する"
-    )
     supplier: Optional[str] = Field(
         default=None,
         description="部品提供先。表内に「在」という文字がデフォルトで入っている場合は、それを除いた実際の提供先名のみを抽出する（「在」のみの場合はnullとする）。"
@@ -111,7 +105,6 @@ class ExtractedData(BaseModel):
         description="travel_time を分単位に変換した数値（集計用）。この値はGeminiではなくPython側で計算するため、出力しなくてよい"
     )
     mileage: Optional[str] = Field(default=None, description="走行距離 (例: 10km)")
-    total_amount: Optional[str] = Field(default=None, description="請求金額")
     parts_list: List[PartItem] = Field(
         default_factory=list,
         description="使用部品のリスト。複数ページある場合は、続きのシートを含む全ページの行をページ順・行順にすべて統合する"
@@ -119,10 +112,6 @@ class ExtractedData(BaseModel):
     total_purchase_amount: Optional[str] = Field(
         default=None,
         description="部品仕入合計 (各部品の仕入金額×個数を合計した金額)"
-    )
-    total_billing_amount: Optional[str] = Field(
-        default=None,
-        description="部品請求合計 (各部品の請求金額×個数を合計した金額)"
     )
     other_notes: Optional[str] = Field(default=None, description="枠外メモ、特記事項、指示内容などの全記載事項")
 
