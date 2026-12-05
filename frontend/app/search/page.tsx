@@ -57,7 +57,6 @@ export default function SearchPage() {
     let workTimeMinutes = 0;
     let travelTimeMinutes = 0;
     let totalPurchaseAmount = 0;
-    let totalBillingAmount = 0;
 
     for (const doc of documents) {
       const ext = doc.extracted_data;
@@ -65,10 +64,9 @@ export default function SearchPage() {
       workTimeMinutes += toNumber(ext.work_time_minutes);
       travelTimeMinutes += toNumber(ext.travel_time_minutes);
       totalPurchaseAmount += toNumber(ext.total_purchase_amount);
-      totalBillingAmount += toNumber(ext.total_billing_amount);
     }
 
-    return { workTimeMinutes, travelTimeMinutes, totalPurchaseAmount, totalBillingAmount };
+    return { workTimeMinutes, travelTimeMinutes, totalPurchaseAmount };
   }, [documents]);
 
   // 一覧取得（条件なし検索時など）
@@ -225,7 +223,7 @@ export default function SearchPage() {
 
               {/* 新規追加: 集計サマリー（件数が0件のときは表示しない） */}
               {documents.length > 0 && (
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
                   <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                     <span className="text-xs text-slate-500 font-semibold block">工賃合計</span>
                     <span className="text-lg font-bold text-slate-800">
@@ -242,12 +240,6 @@ export default function SearchPage() {
                     <span className="text-xs text-slate-500 font-semibold block">仕入金額総合計</span>
                     <span className="text-lg font-bold text-slate-800">
                       ¥{summary.totalPurchaseAmount.toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="rounded-lg border border-blue-200 bg-blue-50 p-3">
-                    <span className="text-xs text-blue-500 font-semibold block">請求金額総合計</span>
-                    <span className="text-lg font-bold text-blue-700">
-                      ¥{summary.totalBillingAmount.toLocaleString()}
                     </span>
                   </div>
                 </div>

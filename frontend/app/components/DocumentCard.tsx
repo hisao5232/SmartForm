@@ -58,8 +58,8 @@ export default function DocumentCard({ doc, onEdit, onDelete }: DocumentCardProp
   // amountKey で purchase_amount / billing_amount のどちらを集計するか切り替える。
   const calculatePartsTotal = (
     data: ExtractedData | undefined,
-    amountKey: 'purchase_amount' | 'billing_amount',
-    totalKey: 'total_purchase_amount' | 'total_billing_amount'
+    amountKey: 'purchase_amount',
+    totalKey: 'total_purchase_amount'
   ) => {
     if (data?.[totalKey]) return data[totalKey];
     if (!data?.parts_list || !Array.isArray(data.parts_list)) return '-';
@@ -200,16 +200,10 @@ export default function DocumentCard({ doc, onEdit, onDelete }: DocumentCardProp
               <span className="text-xs text-slate-500 font-semibold block">出張費作業時間</span>
               <span className="font-medium text-slate-800">{ext.travel_time || '-'}</span>
             </div>
-            <div>
+            <div className="col-span-2">
               <span className="text-xs text-slate-500 font-semibold block">仕入部品合計</span>
               <span className="font-bold text-slate-700 text-base">
                 {calculatePartsTotal(ext, 'purchase_amount', 'total_purchase_amount')}
-              </span>
-            </div>
-            <div className="col-span-2">
-              <span className="text-xs text-slate-500 font-semibold block">請求部品合計</span>
-              <span className="font-bold text-blue-700 text-base">
-                {calculatePartsTotal(ext, 'billing_amount', 'total_billing_amount')}
               </span>
             </div>
           </div>
@@ -228,7 +222,6 @@ export default function DocumentCard({ doc, onEdit, onDelete }: DocumentCardProp
                       <th className="p-2 w-24">部品番号</th>
                       <th className="p-2 w-16 text-right">個数</th>
                       <th className="p-2 w-24 text-right">仕入金額</th>
-                      <th className="p-2 w-24 text-right">請求金額</th>
                       <th className="p-2 w-28">部品提供先</th>
                     </tr>
                   </thead>
@@ -239,7 +232,6 @@ export default function DocumentCard({ doc, onEdit, onDelete }: DocumentCardProp
                         <td className="p-2">{part.part_no || '-'}</td>
                         <td className="p-2 text-right">{part.quantity || '-'}</td>
                         <td className="p-2 text-right">{part.purchase_amount || '-'}</td>
-                        <td className="p-2 text-right">{part.billing_amount || '-'}</td>
                         <td className="p-2">{part.supplier || '-'}</td>
                       </tr>
                     ))}
