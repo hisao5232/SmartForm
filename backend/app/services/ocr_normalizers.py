@@ -3,6 +3,9 @@ Geminiの解析結果に対する、Python側の正規化・クリーニング�
 プロンプトの指示だけでは完全に安定しない項目を、ここで確実に補正する。
 """
 
+import logging
+import unicodedata
+from app.services.master_data import get_machine_map, get_staff_names, normalize_key
 import re
 import difflib
 from typing import Optional
@@ -128,6 +131,10 @@ def apply_all_normalizations(extracted: dict) -> dict:
     normalized_customer, customer_type = normalize_customer(extracted.get("customer"))
     extracted["customer"] = normalized_customer
     extracted["customer_type"] = customer_type
+    extracted["machine_name"] = resolve_machine_name(
+        extracted.get("management_no"), extracted.get("machine_name")
+    )
+    extracted["repair_staff"] = normalize_staff(extracted.get("repair_staff"))
 
     # 新規追加: 現場名から通常修理/出張修理を分類
     extracted["repair_location_type"] = classify_repair_location(extracted.get("site_name"))
@@ -140,7 +147,6 @@ def apply_all_normalizations(extracted: dict) -> dict:
                 part["purchase_amount"] = clean_purchase_amount(part.get("purchase_amount"))
 
         parts_list = reconcile_quantity_with_line_total(parts_list)
-        parts_list = clear_billing_that_is_line_total(parts_list)   # ← 追加
         parts_list = clear_numeric_supplier(parts_list)             # ← 追加
         parts_list = fill_down_supplier(parts_list)
 
@@ -149,13 +155,9 @@ def apply_all_normalizations(extracted: dict) -> dict:
                 part["supplier"] = normalize_supplier(part.get("supplier"))
         
         # 合計はGeminiの暗算ではなく、統合後のリストからPython側で確定させる
-        for amount_key, total_key in (
-            ("purchase_amount", "total_purchase_amount"),
-            ("billing_amount", "total_billing_amount"),
-        ):
-            calculated = calculate_parts_total(parts_list, amount_key)
-            if calculated is not None:
-                extracted[total_key] = calculated
+        calculated = calculate_parts_total(parts_list, "purchase_amount")
+        if calculated is not None:
+            extracted["total_purchase_amount"] = calculated
                 
         extracted["parts_list"] = parts_list
 
@@ -217,21 +219,6 @@ def clear_numeric_supplier(parts_list: list) -> list:
                 part["supplier"] = None
     return parts_list
 
-def clear_billing_that_is_line_total(parts_list: list) -> list:
-    """
-    個数2以上で、請求金額が（個数 × 仕入金額）とぴったり一致する行は、
-    仕入金額欄の「×単価 合計」の合計を請求金額と誤読したものとみなして空欄にする。
-    """
-    for part in parts_list:
-        if not isinstance(part, dict):
-            continue
-        qty = to_number(part.get("quantity"))
-        unit = to_number(part.get("purchase_amount"))
-        billing = to_number(part.get("billing_amount"))
-        if qty and qty > 1 and unit and billing and abs(billing - qty * unit) < 1:
-            part["billing_amount"] = None
-    return parts_list
-
 def reconcile_quantity_with_line_total(parts_list: list) -> list:
     """
     仕入金額欄が「×単価 合計」の2段表記の行について、合計 ÷ 単価 から個数を逆算し、
@@ -263,3 +250,45 @@ def reconcile_quantity_with_line_total(parts_list: list) -> list:
         if qty is None or abs(qty * unit - total) > 1:
             part["quantity"] = str(int(derived_qty)) if derived_qty == int(derived_qty) else str(derived_qty)
     return parts_list
+
+def resolve_machine_name(management_no: Optional[str], read_name: Optional[str]) -> Optional[str]:
+    """管理番号が一覧にあれば、その機械名を採用する。無ければ読み取った機械名をそのまま使う。"""
+    key = normalize_key(management_no)
+    machine_map = get_machine_map()
+    if key and key in machine_map:
+        return machine_map[key]
+    if key:
+        logging.info(f"[master] 管理番号 {key} は一覧にありません。読み取った機械名を使用: {read_name}")
+    return read_name
+
+
+def normalize_staff(value: Optional[str]) -> Optional[str]:
+    """
+    読み取った担当者名を、担当者リストの名前に補正する。
+    1) 完全一致  2) リストの名前が含まれている
+    3) 文字が近い名前が1つに絞れる場合
+    どれにも当てはまらない場合は、新しい担当者の可能性があるので読み取った値をそのまま返す。
+    """
+    if not value:
+        return value
+    names = get_staff_names()
+    if not names:
+        return value
+
+    v = re.sub(r"\s", "", unicodedata.normalize("NFKC", str(value)))
+    if v in names:
+        return v
+
+    contained = [n for n in names if n in v]
+    if len(contained) == 1:
+        return contained[0]
+
+    scored = sorted(
+        ((difflib.SequenceMatcher(None, v, n).ratio(), n) for n in names), reverse=True
+    )
+    best_score, best_name = scored[0]
+    second_score = scored[1][0] if len(scored) > 1 else 0.0
+    # 同点の候補が複数ある場合は、間違った人に当てはめないよう補正しない
+    if best_score >= 0.5 and best_score > second_score:
+        return best_name
+    return value
