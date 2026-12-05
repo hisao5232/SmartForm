@@ -53,7 +53,12 @@ class PartItem(BaseModel):
                     "場合があるため、テーブル全体を上から下まで丁寧に確認して同じ値を繰り返し適用する。"
                     "値が読み取れない場合は文字列の'-'ではなく必ずnullを出力する"
     )
-
+        purchase_amount_raw: Optional[str] = Field(
+        default=None,
+        description="仕入金額欄に書かれている文字を、そのまま転記する（例: '×23 46'、'×4,253 8,506'、'1,935'）。"
+                    "×付きの単価と下段の合計が2段で書かれている場合は、2つの数字を空白で区切って両方含める。"
+                    "個数欄の数字は含めない。解釈・計算はせず、見えた通りに書く"
+    )
 
 class ExtractedData(BaseModel):
     report_no: Optional[str] = Field(default=None, description="日報No (例: A-101160)")

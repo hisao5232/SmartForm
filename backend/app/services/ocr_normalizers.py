@@ -139,6 +139,9 @@ def apply_all_normalizations(extracted: dict) -> dict:
                 part["quantity"] = clean_quantity(part.get("quantity"))
                 part["purchase_amount"] = clean_purchase_amount(part.get("purchase_amount"))
 
+        parts_list = reconcile_quantity_with_line_total(parts_list)
+        parts_list = clear_billing_that_is_line_total(parts_list)   # ← 追加
+        parts_list = clear_numeric_supplier(parts_list)             # ← 追加
         parts_list = fill_down_supplier(parts_list)
 
         for part in parts_list:
@@ -205,3 +208,58 @@ def calculate_parts_total(parts_list: list, amount_key: str) -> Optional[str]:
         counted += 1
     return str(round(total)) if counted > 0 else None
     
+def clear_numeric_supplier(parts_list: list) -> list:
+    """数字だけの部品提供先（発注番号の誤読）は空欄にする。後続のfill_down_supplierが直前の業者名で補完する。"""
+    for part in parts_list:
+        if isinstance(part, dict):
+            sup = part.get("supplier")
+            if sup and re.fullmatch(r"[\d\-\s]+", str(sup)):
+                part["supplier"] = None
+    return parts_list
+
+def clear_billing_that_is_line_total(parts_list: list) -> list:
+    """
+    個数2以上で、請求金額が（個数 × 仕入金額）とぴったり一致する行は、
+    仕入金額欄の「×単価 合計」の合計を請求金額と誤読したものとみなして空欄にする。
+    """
+    for part in parts_list:
+        if not isinstance(part, dict):
+            continue
+        qty = to_number(part.get("quantity"))
+        unit = to_number(part.get("purchase_amount"))
+        billing = to_number(part.get("billing_amount"))
+        if qty and qty > 1 and unit and billing and abs(billing - qty * unit) < 1:
+            part["billing_amount"] = None
+    return parts_list
+
+def reconcile_quantity_with_line_total(parts_list: list) -> list:
+    """
+    仕入金額欄が「×単価 合計」の2段表記の行について、合計 ÷ 単価 から個数を逆算し、
+    読み取った個数が合計と合わない場合は逆算した個数を採用する。
+    単価（purchase_amount）も、×の直後の数字で確定させる。
+    """
+    for part in parts_list:
+        if not isinstance(part, dict):
+            continue
+        raw = part.get("purchase_amount_raw")
+        if not raw:
+            continue
+        m = re.search(r'[×xX]\s*([\d,.]+)\s+([\d,.]+)', str(raw))
+        if not m:
+            continue
+        unit = to_number(m.group(1))
+        total = to_number(m.group(2))
+        if not unit or not total:
+            continue
+
+        part["purchase_amount"] = m.group(1).replace(",", "")
+
+        derived_qty = round(total / unit, 1)
+        # 逆算した個数で合計が再現できない（割り切れない）場合は、誤読とみなして触らない
+        if abs(derived_qty * unit - total) > 1:
+            continue
+        qty = to_number(part.get("quantity"))
+        # 1円以内の差は端数（1.5L × 385円 = 577.5 → 578 など）なので、読み取った個数を信頼する
+        if qty is None or abs(qty * unit - total) > 1:
+            part["quantity"] = str(int(derived_qty)) if derived_qty == int(derived_qty) else str(derived_qty)
+    return parts_list
