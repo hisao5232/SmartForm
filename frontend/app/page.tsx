@@ -1,27 +1,26 @@
+
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { checkIsLoggedIn } from '@/lib/auth';
+import { useAuth } from '@/lib/AuthProvider';
 import Header from '@/app/components/Header';
 import ActionCard from '@/app/components/ActionCard';
 
 export default function HomePage() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const { user, loading, mfaVerified } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
-    if (!checkIsLoggedIn()) {
-      router.push('/login');
-    } else {
-      setIsAuthenticated(true);
+    if (!loading && (!user || !mfaVerified)) {
+      router.replace('/login');
     }
-  }, [router]);
+  }, [user, loading, mfaVerified, router]);
 
-  if (!isAuthenticated) {
+  if (loading || !user || !mfaVerified) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
-        <p className="text-slate-500">読み込み中...</p>
+        <p className="text-slate-500">認証状態を確認中...</p>
       </div>
     );
   }
@@ -32,7 +31,9 @@ export default function HomePage() {
 
       <main className="mx-auto max-w-6xl p-6">
         <div className="rounded-xl border bg-white p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-slate-800">ダッシュボード</h2>
+          <h2 className="text-lg font-semibold text-slate-800">
+            ダッシュボード
+          </h2>
           <p className="mt-2 text-sm text-slate-600">
             SmartFormへようこそ。手書き報告書のOCR読み取りおよびデータベース検索を開始できます。
           </p>

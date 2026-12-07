@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useMemo } from 'react';  // ← useMemo を追加
+import { useState, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { useAuth } from '@/lib/AuthProvider';
 import DocumentCard, { DocumentData } from '@/app/components/DocumentCard';
 import EditDocumentModal from '@/app/components/EditDocumentModal';
 import SearchForm, { SearchParams } from '@/app/components/SearchForm';
@@ -41,6 +42,7 @@ const formatMinutes = (totalMinutes: number): string => {
 
 export default function SearchPage() {
   const router = useRouter();
+  const { user, loading: authLoading, mfaVerified } = useAuth();
   const [searchParams, setSearchParams] = useState<SearchParams>(initialSearchParams);
   const [documents, setDocuments] = useState<DocumentData[]>([]);
   const [loading, setLoading] = useState(false);
@@ -50,7 +52,28 @@ export default function SearchPage() {
 
   const API_BASE_URL =
     process.env.NEXT_PUBLIC_API_URL ||
-    'https://smartform-backend-416426508758.asia-northeast1.run.app';
+    'https://smartform-backend-lvsgl2wxtq-an.a.run.app';
+
+    useEffect(() => {
+      if (!authLoading && (!user || !mfaVerified)) {
+        router.replace('/login');
+      }
+    }, [user, authLoading, mfaVerified, router]);
+
+    const getAuthHeaders = async (
+      additionalHeaders: Record<string, string> = {}
+    ): Promise<Record<string, string>> => {
+      if (!user || !mfaVerified) {
+        throw new Error('ログインまたは2段階認証が必要です。');
+      }
+
+      const idToken = await user.getIdToken();
+
+      return {
+        ...additionalHeaders,
+        Authorization: `Bearer ${idToken}`,
+      };
+    };
 
   // 新規追加: 検索結果の集計（documentsが変わったときだけ再計算）
   const summary = useMemo(() => {
@@ -74,7 +97,9 @@ export default function SearchPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/ocr/documents?limit=20`);
+      const res = await fetch(`${API_BASE_URL}/api/v1/ocr/documents?limit=20`, {
+        headers: await getAuthHeaders(),
+      });
       if (!res.ok) throw new Error('一覧の取得に失敗しました');
       const data = await res.json();
       setDocuments(data.documents || []);
@@ -105,7 +130,10 @@ export default function SearchPage() {
     setError(null);
     try {
       const res = await fetch(
-        `${API_BASE_URL}/api/v1/ocr/search?${queryParams.toString()}`
+        `${API_BASE_URL}/api/v1/ocr/search?${queryParams.toString()}`,
+        {
+          headers: await getAuthHeaders(),
+        }
       );
       if (!res.ok) throw new Error('検索に失敗しました');
       const data = await res.json();
@@ -123,7 +151,9 @@ export default function SearchPage() {
     setError(null);
     setSearchParams({ ...initialSearchParams, status: 'failed' });
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/ocr/search?status=failed`);
+      const res = await fetch(`${API_BASE_URL}/api/v1/ocr/search?status=failed`, {
+        headers: await getAuthHeaders(),
+      });
       if (!res.ok) throw new Error('検索に失敗しました');
       const data = await res.json();
       setDocuments(data.results || []);
@@ -145,7 +175,9 @@ export default function SearchPage() {
   const handleSaveEdit = async (docId: string, filename: string, extracted_data: any) => {
     const res = await fetch(`${API_BASE_URL}/api/v1/ocr/documents/${docId}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAuthHeaders({
+        'Content-Type': 'application/json',
+      }),
       body: JSON.stringify({ filename, extracted_data }),
     });
     if (!res.ok) throw new Error('更新に失敗しました');
@@ -161,6 +193,7 @@ export default function SearchPage() {
     try {
       const res = await fetch(`${API_BASE_URL}/api/v1/ocr/documents/${docId}`, {
         method: 'DELETE',
+        headers: await getAuthHeaders(),
       });
       if (!res.ok) throw new Error('削除に失敗しました');
       setDocuments((prev) => prev.filter((doc) => doc.id !== docId));
@@ -168,6 +201,14 @@ export default function SearchPage() {
       alert(err.message || '削除中にエラーが発生しました');
     }
   };
+
+  if (authLoading || !user || !mfaVerified) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <p className="text-slate-500">認証状態を確認中...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800">

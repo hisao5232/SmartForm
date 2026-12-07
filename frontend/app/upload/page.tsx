@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { checkIsLoggedIn } from '@/lib/auth';
+import { useAuth } from '@/lib/AuthProvider';
 import Header from '@/app/components/Header';
 import Dropzone from '@/app/components/Dropzone';
 import ApiLogViewer, { ApiResponse } from '@/app/components/ApiLogViewer';
@@ -14,7 +14,7 @@ interface UploadFile {
 }
 
 export default function UploadPage() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const { user, loading, mfaVerified } = useAuth();
   const [files, setFiles] = useState<UploadFile[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -22,12 +22,10 @@ export default function UploadPage() {
   const router = useRouter();
 
   useEffect(() => {
-    if (!checkIsLoggedIn()) {
-      router.push('/login');
-    } else {
-      setIsAuthenticated(true);
+    if (!loading && (!user || !mfaVerified)) {
+      router.replace('/login');
     }
-  }, [router]);
+  }, [user, loading, mfaVerified, router]);
 
   // オブジェクトURLのクリーンアップ（アンマウント時）
   useEffect(() => {
@@ -83,11 +81,20 @@ export default function UploadPage() {
   const uploadSingleFile = async (targetFile: File): Promise<ApiResponse> => {
     const formData = new FormData();
     formData.append('file', targetFile);
-    const apiUrl = 'https://smartform-backend-416426508758.asia-northeast1.run.app/api/v1/ocr/upload';
+    const apiUrl = 'https://smartform-backend-lvsgl2wxtq-an.a.run.app/api/v1/ocr/upload';
 
     try {
+      if (!user || !mfaVerified) {
+        throw new Error('ログインまたは2段階認証が必要です。');
+      }
+
+      const idToken = await user.getIdToken();
+
       const res = await fetch(apiUrl, {
         method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
         body: formData,
       });
       const data = await res.json();
@@ -136,7 +143,7 @@ export default function UploadPage() {
     }
   };
 
-  if (!isAuthenticated) {
+  if (loading || !user || !mfaVerified) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
         <p className="text-slate-500">読み込み中...</p>

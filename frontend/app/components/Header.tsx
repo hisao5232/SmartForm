@@ -1,7 +1,8 @@
+
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { setLoggedIn } from '@/lib/auth';
+import { useAuth } from '@/lib/AuthProvider';
 
 interface HeaderProps {
   currentPageLabel?: string;
@@ -9,10 +10,16 @@ interface HeaderProps {
 
 export default function Header({ currentPageLabel }: HeaderProps) {
   const router = useRouter();
+  const { logout } = useAuth();
 
-  const handleLogout = () => {
-    setLoggedIn(false);
-    router.push('/login');
+  const handleLogout = async () => {
+    try {
+      await logout();
+      router.replace('/login');
+    } catch (error) {
+      console.error('ログアウトに失敗しました:', error);
+      alert('ログアウトに失敗しました。もう一度お試しください。');
+    }
   };
 
   return (

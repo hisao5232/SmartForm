@@ -1,9 +1,11 @@
-from fastapi import APIRouter, UploadFile, File, HTTPException, Query, status
+from fastapi import APIRouter, UploadFile, File, HTTPException, Query, status, Depends
+from app.task_auth import verify_cloud_task
 from app.services.gemini_service import gemini_service
 from app.services.firestore_service import firestore_service
 from app.services.gcs_service import gcs_service
 from app.services.tasks_service import tasks_service
 from app.exceptions import PermanentError, TransientError  # ← 追加
+from app.firebase_auth import require_totp_user
 from typing import Optional, Dict, Any
 from pydantic import BaseModel
 from datetime import datetime
@@ -26,7 +28,10 @@ class TaskPayload(BaseModel):
 
 # --- 1. 非同期受付エンドポイント（フロントエンドから呼び出し） ---
 @router.post("/upload", status_code=status.HTTP_202_ACCEPTED)
-async def upload_pdf(file: UploadFile = File(...)):
+async def upload_pdf(
+    file: UploadFile = File(...),
+    current_user: dict = Depends(require_totp_user),
+):
     """
     PDFをGCSに一時保存し、Cloud Tasksにタスクを投入して即座に完了レスポンスを返す
     """
@@ -55,7 +60,10 @@ async def upload_pdf(file: UploadFile = File(...)):
 
 # --- 2. バックグラウンドワーカーエンドポイント（Cloud Tasks から呼び出し） ---
 @router.post("/process-task")
-async def process_ocr_task(payload: TaskPayload):
+async def process_ocr_task(
+    payload: TaskPayload,
+    task_claims: dict = Depends(verify_cloud_task),
+):
     """
     Cloud Tasks から実行されるバックグラウンド処理。
     GCSからPDFを取得し、Geminiで解析してFirestoreに保存する。
@@ -132,7 +140,10 @@ async def process_ocr_task(payload: TaskPayload):
 # --- 既存のエンドポイント（変更なし） ---
 
 @router.get("/documents")
-async def get_documents(limit: int = Query(20, ge=1, le=100)):
+async def get_documents(
+    limit: int = Query(20, ge=1, le=100),
+    current_user: dict = Depends(require_totp_user),
+):
     try:
         docs = await firestore_service.get_documents(limit=limit)
         return {"documents": docs}
@@ -156,6 +167,7 @@ async def search_documents(
     supplier: Optional[str] = Query(None, description="部品提供先"),   # ← 追加
     status: Optional[str] = Query(None, description="処理ステータス (completed / failed)"),
     repair_location_type: Optional[str] = Query(None, description="作業場所区分 (on_site / dispatch)"),
+    current_user: dict = Depends(require_totp_user),
 ):
     try:
         search_params = {
@@ -188,7 +200,11 @@ async def search_documents(
 
 
 @router.put("/documents/{doc_id}")
-async def update_document(doc_id: str, payload: UpdateDocumentRequest):
+async def update_document(
+    doc_id: str,
+    payload: UpdateDocumentRequest,
+    current_user: dict = Depends(require_totp_user),
+):
     try:
         update_data = payload.model_dump(exclude_unset=True)
         if not update_data:
@@ -205,7 +221,10 @@ async def update_document(doc_id: str, payload: UpdateDocumentRequest):
 
 
 @router.delete("/documents/{doc_id}")
-async def delete_document(doc_id: str):
+async def delete_document(
+    doc_id: str,
+    current_user: dict = Depends(require_totp_user),
+):
     try:
         success = await firestore_service.delete_document(doc_id)
         if not success:

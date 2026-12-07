@@ -11,7 +11,7 @@ class TasksService:
         # バックエンドの Cloud Run URL
         self.backend_url = os.getenv(
             "BACKEND_URL",
-            "https://smartform-backend-416426508758.asia-northeast1.run.app"
+            "https://smartform-backend-lvsgl2wxtq-an.a.run.app"
         )
 
     async def create_ocr_task(self, gcs_uri: str, filename: str, task_id: str):
@@ -31,6 +31,12 @@ class TasksService:
                 "url": url,
                 "headers": {"Content-Type": "application/json"},
                 "body": json.dumps(payload).encode(),
+                "oidc_token": {
+                    "service_account_email": (
+                        "smartform-tasks@smartform-app-2026.iam.gserviceaccount.com"
+                    ),
+                    "audience": self.backend_url.rstrip("/"),
+                },
             }
         }
 
