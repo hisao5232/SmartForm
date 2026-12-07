@@ -5,11 +5,11 @@ Geminiの解析結果に対する、Python側の正規化・クリーニング�
 
 import logging
 import unicodedata
-from app.services.master_data import get_machine_map, get_staff_names, normalize_key
+from app.services.master_data import lookup_machine_name, get_staff_names, get_staff_offices
 import re
 import difflib
 from typing import Optional
-from app.known_names import KNOWN_LEASE_NAMES, KNOWN_SUPPLIER_NAMES, IN_HOUSE_SITE_KEYWORDS
+from app.known_names import KNOWN_LEASE_NAMES, KNOWN_SUPPLIER_NAMES, IN_HOUSE_SITE_KEYWORDS, BRANCH_OFFICES
 
 
 def parse_time_to_minutes(time_str: Optional[str]) -> Optional[int]:
@@ -135,9 +135,8 @@ def apply_all_normalizations(extracted: dict) -> dict:
         extracted.get("management_no"), extracted.get("machine_name")
     )
     extracted["repair_staff"] = normalize_staff(extracted.get("repair_staff"))
-
-    # 新規追加: 現場名から通常修理/出張修理を分類
     extracted["repair_location_type"] = classify_repair_location(extracted.get("site_name"))
+    extracted = apply_staff_office_rule(extracted)   # 担当者の所属で上書き（現場名の判定より後）
 
     parts_list = extracted.get("parts_list", [])
     if isinstance(parts_list, list):
@@ -252,15 +251,25 @@ def reconcile_quantity_with_line_total(parts_list: list) -> list:
     return parts_list
 
 def resolve_machine_name(management_no: Optional[str], read_name: Optional[str]) -> Optional[str]:
-    """管理番号が一覧にあれば、その機械名を採用する。無ければ読み取った機械名をそのまま使う。"""
-    key = normalize_key(management_no)
-    machine_map = get_machine_map()
-    if key and key in machine_map:
-        return machine_map[key]
-    if key:
-        logging.info(f"[master] 管理番号 {key} は一覧にありません。読み取った機械名を使用: {read_name}")
+    """管理番号が一覧（完全一致または範囲）にあれば、その機械名を採用する。無ければ読み取った機械名を使う。"""
+    name = lookup_machine_name(management_no)
+    if name:
+        return name
+    if management_no:
+        logging.info(f"[master] 管理番号 {management_no} は一覧にありません。読み取った機械名を使用: {read_name}")
     return read_name
 
+def apply_staff_office_rule(extracted: dict) -> dict:
+    """
+    担当者の所属が営業所（大和/町田/厚木/相模原）なら、現場名をその営業所にして通常修理に固定する。
+    工場所属・所属未設定・リストにない担当者は何もしない（現場名から従来通り判定する）。
+    """
+    staff = extracted.get("repair_staff")
+    office = get_staff_offices().get(staff) if staff else None
+    if office in BRANCH_OFFICES:
+        extracted["site_name"] = f"{office}営業所"
+        extracted["repair_location_type"] = "on_site"
+    return extracted
 
 def normalize_staff(value: Optional[str]) -> Optional[str]:
     """

@@ -13,3 +13,6 @@ KNOWN_LEASE_NAMES = [
 KNOWN_SUPPLIER_NAMES = [
     "会社名",
 ]
+
+# 営業所の名称。担当者の所属がこれらの場合、現場名をその営業所に固定して通常修理とする
+BRANCH_OFFICES = ["", "", "", ""]

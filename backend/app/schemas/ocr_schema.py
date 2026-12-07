@@ -47,7 +47,7 @@ class PartItem(BaseModel):
                     "場合があるため、テーブル全体を上から下まで丁寧に確認して同じ値を繰り返し適用する。"
                     "値が読み取れない場合は文字列の'-'ではなく必ずnullを出力する"
     )
-        purchase_amount_raw: Optional[str] = Field(
+    purchase_amount_raw: Optional[str] = Field(
         default=None,
         description="仕入金額欄に書かれている文字を、そのまま転記する（例: '×23 46'、'×4,253 8,506'、'1,935'）。"
                     "×付きの単価と下段の合計が2段で書かれている場合は、2つの数字を空白で区切って両方含める。"
@@ -134,4 +134,4 @@ class OCRReportResponse(BaseModel):
     pages: List[PageInfo] = Field(default_factory=list, description="各ページの種別と、抽出対象にしたかどうか")
     raw_text: str = Field(description="抽出対象ページの転記テキスト。読取順に改行区切りで出力。対象外ページは含めない")
     extracted_data: ExtractedData
-    
+
