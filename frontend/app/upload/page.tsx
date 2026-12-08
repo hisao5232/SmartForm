@@ -77,12 +77,13 @@ export default function UploadPage() {
     setFiles([]);
   };
 
+
+
   // 単一ファイルのアップロード処理関数
   const uploadSingleFile = async (targetFile: File): Promise<ApiResponse> => {
     const formData = new FormData();
     formData.append('file', targetFile);
-    const apiUrl = 'https://smartform-backend-lvsgl2wxtq-an.a.run.app/api/v1/ocr/upload';
-
+    const apiUrl = `${process.env.NEXT_PUBLIC_API_URL || 'https://smartform-backend-lvsgl2wxtq-an.a.run.app'}/api/v1/ocr/upload`;
     try {
       if (!user || !mfaVerified) {
         throw new Error('ログインまたは2段階認証が必要です。');

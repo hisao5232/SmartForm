@@ -42,7 +42,8 @@ async def require_totp_user(
             check_revoked=True,
         )
 
-    except Exception:
+    except Exception as e:
+        print(f"Firebase token verification failed: {type(e).__name__}")
         raise HTTPException(
             status_code=401,
             detail="Invalid or expired authentication token",
