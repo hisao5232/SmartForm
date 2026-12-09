@@ -1,6 +1,5 @@
 from google.cloud import firestore
 from datetime import datetime, timezone
-import uuid
 import re
 
 
@@ -18,14 +17,26 @@ class FirestoreService:
             doc_dict["updated_at"] = doc_dict["updated_at"].isoformat()
         return doc_dict
 
-    async def save_transcription(self, filename: str, result_json: dict) -> str:
-        """
-        解析された JSON データを Firestore に保存する
-        """
-        doc_id = str(uuid.uuid4())
-        doc_ref = self.db.collection("transcriptions").document(doc_id)
+    async def get_task_document(self, task_id: str) -> dict | None:
+        """task_idに対応するFirestoreドキュメントを取得"""
+        doc_ref = self.db.collection("transcriptions").document(task_id)
+        doc = await doc_ref.get()
+        if not doc.exists:
+            return None
+        return self._format_doc(doc.to_dict())
+
+    async def save_transcription(
+        self, task_id: str, filename: str, result_json: dict
+    ) -> str:
+        """解析結果をtask_idをドキュメントIDとして保存"""
+        doc_ref = self.db.collection("transcriptions").document(task_id)
+        existing = await doc_ref.get()
+
+        if existing.exists and existing.to_dict().get("status") == "completed":
+            return task_id
+
         data = {
-            "id": doc_id,
+            "id": task_id,
             "filename": filename,
             "status": "completed",
             "raw_text": result_json.get("raw_text", ""),
@@ -33,17 +44,20 @@ class FirestoreService:
             "created_at": datetime.now(timezone.utc)
         }
         await doc_ref.set(data)
-        return doc_id
+        return task_id
 
-    async def save_failed_task(self, filename: str, error: str, gcs_uri: str = "") -> str:
-        """
-        恒久的エラー（PermanentError）で処理が完了できなかったタスクを記録する。
-        Cloud Tasksへのリトライを止める代わりに、失敗内容を追跡できるようにするための保存先。
-        """
-        doc_id = str(uuid.uuid4())
-        doc_ref = self.db.collection("transcriptions").document(doc_id)
+    async def save_failed_task(
+        self, task_id: str, filename: str, error: str, gcs_uri: str = ""
+    ) -> str:
+        """恒久的エラーの記録をtask_idをドキュメントIDとして保存"""
+        doc_ref = self.db.collection("transcriptions").document(task_id)
+        existing = await doc_ref.get()
+
+        if existing.exists and existing.to_dict().get("status") == "completed":
+            return task_id
+
         data = {
-            "id": doc_id,
+            "id": task_id,
             "filename": filename,
             "status": "failed",
             "error": error,
@@ -53,7 +67,7 @@ class FirestoreService:
             "created_at": datetime.now(timezone.utc)
         }
         await doc_ref.set(data)
-        return doc_id
+        return task_id
 
     async def get_documents(self, limit: int = 20) -> list:
         """

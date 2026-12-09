@@ -65,35 +65,48 @@ async def process_ocr_task(
     task_claims: dict = Depends(verify_cloud_task),
 ):
     """
-    Cloud Tasks から実行されるバックグラウンド処理。
-    GCSからPDFを取得し、Geminiで解析してFirestoreに保存する。
-
-    エラー分類方針:
-    - PermanentError（モデル404、認証エラーなど）→ 200を返してCloud Tasksのリトライを止める
-    - TransientError（429、5xx、接続エラーなど）→ 500を返してCloud Tasksにリトライさせる
-    - 未分類の例外 → 安全側に倒して500（リトライさせる）
+    Cloud Tasksから実行されるバックグラウンドOCR処理。
+    同じtask_idの再実行による重複保存を防止する。
     """
     try:
-        # 1. GCS から PDF バイトデータをダウンロード
+        # 1. 既に完了済みならOCRを再実行しない
+        existing = await firestore_service.get_task_document(payload.task_id)
+        if existing and existing.get("status") == "completed":
+            logging.info(f"[IDEMPOTENT] Task already completed: {payload.task_id}")
+            try:
+                await gcs_service.delete_file(payload.gcs_uri)
+            except Exception as cleanup_err:
+                logging.warning(f"GCS cleanup failed: {type(cleanup_err).__name__}")
+            return {
+                "status": "success",
+                "doc_id": payload.task_id,
+                "filename": payload.filename
+            }
+
+        # 2. GCSからPDFをダウンロード
         pdf_bytes = await gcs_service.download_bytes(payload.gcs_uri)
 
-        # 2. Gemini による解析・構造化（ここで PermanentError / TransientError が飛んでくる）
+        # 3. Geminiで解析
         result_json = await gemini_service.transcribe_pdf(pdf_bytes)
 
-        # 3. 日付フィールドのISO 8601形式（YYYY-MM-DD）の確認・変換ガード
+        # 4. 日付をISO形式に整える
         extracted_data = result_json.get("extracted_data", {})
         if extracted_data and extracted_data.get("date"):
-            raw_date = extracted_data["date"]
             try:
-                valid_date = datetime.strptime(str(raw_date), "%Y-%m-%d").date().isoformat()
-                extracted_data["date"] = valid_date
+                extracted_data["date"] = datetime.strptime(
+                    str(extracted_data["date"]), "%Y-%m-%d"
+                ).date().isoformat()
             except (ValueError, TypeError):
                 pass
 
-        # 4. Firestore へ保存
-        doc_id = await firestore_service.save_transcription(payload.filename, result_json)
+        # 5. Firestoreへtask_idを使って保存
+        doc_id = await firestore_service.save_transcription(
+            task_id=payload.task_id,
+            filename=payload.filename,
+            result_json=result_json
+        )
 
-        # 5. 一時保存した GCS ファイルの削除（クリーンアップ）
+        # 6. GCSの一時ファイルを削除
         await gcs_service.delete_file(payload.gcs_uri)
 
         return {
@@ -103,39 +116,44 @@ async def process_ocr_task(
         }
 
     except PermanentError as e:
-        # 恒久的な失敗（モデル404、認証エラーなど）
-        # → リトライしても直らないので、200を返してCloud Tasksを終了させる
         logging.error(f"[PERMANENT] Task processing failed for {payload.filename}: {e}")
         try:
             await firestore_service.save_failed_task(
+                task_id=payload.task_id,
                 filename=payload.filename,
                 error=str(e),
                 gcs_uri=payload.gcs_uri,
             )
         except Exception as save_err:
-            # 失敗記録の保存自体が失敗しても、リトライループには入れたくないのでログのみ
-            logging.error(f"Failed to save failure record for {payload.filename}: {save_err}")
+            logging.error(
+                f"Failed to save failure record: {type(save_err).__name__}"
+            )
 
-        # GCSの一時ファイルは溜め込まずに削除
         await gcs_service.delete_file(payload.gcs_uri)
 
         return {
             "status": "permanent_failure",
             "filename": payload.filename,
             "detail": str(e)
-        }  # 200 OK: Cloud Tasksに「完了」と伝える
+        }
 
     except TransientError as e:
-        # 一時的な失敗（429, 5xx, 接続エラーなど）
-        # → 500を返してCloud Tasksにリトライさせる
-        logging.warning(f"[TRANSIENT] Task processing failed for {payload.filename}: {e}")
-        raise HTTPException(status_code=500, detail=f"一時的な処理エラー: {str(e)}")
+        logging.warning(
+            f"[TRANSIENT] Task processing failed for {payload.filename}: {e}"
+        )
+        raise HTTPException(
+            status_code=500,
+            detail=f"一時的な処理エラー: {str(e)}"
+        )
 
     except Exception as e:
-        # 未分類のエラー → 安全側に倒してリトライ対象にする
-        logging.error(f"[UNKNOWN] Task processing failed for {payload.filename}: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"OCR解析・保存処理に失敗しました: {str(e)}")
-
+        logging.error(
+            f"[UNKNOWN] Task processing failed for {payload.filename}: {type(e).__name__}"
+        )
+        raise HTTPException(
+            status_code=500,
+            detail=f"OCR解析・保存処理に失敗しました: {type(e).__name__}"
+        )
 
 # --- 既存のエンドポイント（変更なし） ---
 
