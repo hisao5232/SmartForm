@@ -9,6 +9,7 @@ Gemini APIを使ったOCR解析サービス。
 import logging
 import json
 from google import genai
+import httpx
 from google.genai import types
 from google.genai import errors as genai_errors
 from app.config import settings
@@ -49,7 +50,7 @@ class GeminiService:
             raise PermanentError(f"Geminiへのリクエストが拒否されました (code={e.code}): {e.message}") from e
         except genai_errors.ServerError as e:
             raise TransientError(f"Gemini側で一時的なエラーが発生しました (code={e.code}): {e.message}") from e
-        except (TimeoutError, ConnectionError) as e:
+        except (TimeoutError, ConnectionError, httpx.TransportError) as e:
             raise TransientError(f"接続エラー: {e}") from e
 
         try:
