@@ -48,6 +48,17 @@ class TestGeminiErrorClassification(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(TransientError):
                 await self.service.transcribe_pdf(b"dummy")
 
+    async def test_httpx_transport_error_is_transient(self):
+        import httpx
+
+        with patch.object(
+            self.service.client.aio.models,
+            "generate_content",
+            new_callable=AsyncMock,
+            side_effect=httpx.ConnectError("connection failed"),
+        ):
+            with self.assertRaises(TransientError):
+                await self.service.transcribe_pdf(b"dummy")
 
 if __name__ == "__main__":
     unittest.main()
