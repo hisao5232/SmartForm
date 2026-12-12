@@ -1,4 +1,4 @@
-from fastapi import APIRouter, UploadFile, File, HTTPException, Query, status, Depends
+from fastapi import APIRouter, UploadFile, File, HTTPException, Query, status, Depends, Header
 from app.task_auth import verify_cloud_task
 from app.services.gemini_service import gemini_service
 from app.services.firestore_service import firestore_service
@@ -25,6 +25,33 @@ class TaskPayload(BaseModel):
     filename: str
     task_id: str
 
+async def save_final_failure(payload: TaskPayload, error: str):
+    """最終失敗をFirestoreに記録し、一時ファイルを削除する。"""
+
+    try:
+        await firestore_service.save_failed_task(
+            task_id=payload.task_id,
+            filename=payload.filename,
+            error=error,
+            gcs_uri=payload.gcs_uri,
+        )
+    except Exception:
+        logging.exception("Failed to save final failure record")
+        raise HTTPException(
+            status_code=500,
+            detail="最終失敗の記録に失敗しました"
+        )
+
+    try:
+        await gcs_service.delete_file(payload.gcs_uri)
+    except Exception:
+        logging.exception("GCS cleanup failed after final failure")
+
+    return {
+        "status": "failed",
+        "filename": payload.filename,
+        "detail": error
+    }
 
 # --- 1. 非同期受付エンドポイント（フロントエンドから呼び出し） ---
 @router.post("/upload", status_code=status.HTTP_202_ACCEPTED)
@@ -59,37 +86,37 @@ async def upload_pdf(
 
 
 # --- 2. バックグラウンドワーカーエンドポイント（Cloud Tasks から呼び出し） ---
+
 @router.post("/process-task")
 async def process_ocr_task(
     payload: TaskPayload,
     task_claims: dict = Depends(verify_cloud_task),
+    retry_count: int = Header(default=0, alias="X-CloudTasks-TaskRetryCount"),
 ):
     """
     Cloud Tasksから実行されるバックグラウンドOCR処理。
     同じtask_idの再実行による重複保存を防止する。
     """
     try:
-        # 1. 既に完了済みならOCRを再実行しない
+        # 1. 完了済みなら再処理しない
         existing = await firestore_service.get_task_document(payload.task_id)
         if existing and existing.get("status") == "completed":
             logging.info(f"[IDEMPOTENT] Task already completed: {payload.task_id}")
             try:
                 await gcs_service.delete_file(payload.gcs_uri)
-            except Exception as cleanup_err:
-                logging.warning(f"GCS cleanup failed: {type(cleanup_err).__name__}")
+            except Exception:
+                logging.exception("GCS cleanup failed for completed task")
             return {
                 "status": "success",
                 "doc_id": payload.task_id,
                 "filename": payload.filename
             }
 
-        # 2. GCSからPDFをダウンロード
+        # 2. PDFダウンロード・OCR解析
         pdf_bytes = await gcs_service.download_bytes(payload.gcs_uri)
-
-        # 3. Geminiで解析
         result_json = await gemini_service.transcribe_pdf(pdf_bytes)
 
-        # 4. 日付をISO形式に整える
+        # 3. 日付をISO形式に整える
         extracted_data = result_json.get("extracted_data", {})
         if extracted_data and extracted_data.get("date"):
             try:
@@ -99,15 +126,18 @@ async def process_ocr_task(
             except (ValueError, TypeError):
                 pass
 
-        # 5. Firestoreへtask_idを使って保存
+        # 4. Firestore保存
         doc_id = await firestore_service.save_transcription(
             task_id=payload.task_id,
             filename=payload.filename,
             result_json=result_json
         )
 
-        # 6. GCSの一時ファイルを削除
-        await gcs_service.delete_file(payload.gcs_uri)
+        # 5. GCS一時ファイル削除
+        try:
+            await gcs_service.delete_file(payload.gcs_uri)
+        except Exception:
+            logging.exception("GCS cleanup failed after successful OCR")
 
         return {
             "status": "success",
@@ -116,7 +146,7 @@ async def process_ocr_task(
         }
 
     except PermanentError as e:
-        logging.error(f"[PERMANENT] Task processing failed for {payload.filename}: {e}")
+        logging.error(f"[PERMANENT] {payload.filename}: {e}")
         try:
             await firestore_service.save_failed_task(
                 task_id=payload.task_id,
@@ -124,12 +154,14 @@ async def process_ocr_task(
                 error=str(e),
                 gcs_uri=payload.gcs_uri,
             )
-        except Exception as save_err:
-            logging.error(
-                f"Failed to save failure record: {type(save_err).__name__}"
-            )
+        except Exception:
+            logging.exception("Failed to save permanent failure record")
+            raise HTTPException(status_code=500, detail="失敗記録の保存に失敗しました")
 
-        await gcs_service.delete_file(payload.gcs_uri)
+        try:
+            await gcs_service.delete_file(payload.gcs_uri)
+        except Exception:
+            logging.exception("GCS cleanup failed after permanent failure")
 
         return {
             "status": "permanent_failure",
@@ -139,17 +171,28 @@ async def process_ocr_task(
 
     except TransientError as e:
         logging.warning(
-            f"[TRANSIENT] Task processing failed for {payload.filename}: {e}"
+            f"[TRANSIENT] {payload.filename}: {e} (retry_count={retry_count})"
         )
+
+        if retry_count >= 99:
+            return await save_final_failure(
+                payload, f"再試行上限に到達しました: {e}"
+            )
+
         raise HTTPException(
             status_code=500,
-            detail=f"一時的な処理エラー: {str(e)}"
+            detail=f"一時的な処理エラー: {type(e).__name__}"
         )
 
     except Exception as e:
-        logging.error(
-            f"[UNKNOWN] Task processing failed for {payload.filename}: {type(e).__name__}"
-        )
+        logging.exception(f"[UNKNOWN] Task processing failed: {payload.filename}")
+
+        if retry_count >= 99:
+            return await save_final_failure(
+                payload,
+                f"予期しないエラーで再試行上限に到達しました: {type(e).__name__}"
+            )
+
         raise HTTPException(
             status_code=500,
             detail=f"OCR解析・保存処理に失敗しました: {type(e).__name__}"
