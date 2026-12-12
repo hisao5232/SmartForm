@@ -12,8 +12,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
-PRIVATE_DIR = Path(__file__).resolve().parent.parent / "private"
-
+MACHINES_JSON_PATH = Path("/secrets/machines/machines.json")
+STAFF_JSON_PATH = Path("/secrets/staff/staff.json")
 
 def normalize_key(value) -> str:
     """全角→半角にし、空白とハイフンを除いた比較用のキーにする（'６８３４５' → '68345'）"""
@@ -24,7 +24,7 @@ def normalize_key(value) -> str:
 
 
 def _load_json(filename: str, default):
-    path = PRIVATE_DIR / filename
+    path = MACHINES_JSON_PATH if filename == "machines.json" else STAFF_JSON_PATH
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
