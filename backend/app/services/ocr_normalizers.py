@@ -127,6 +127,11 @@ def apply_all_normalizations(extracted: dict) -> dict:
 
     extracted["work_time_minutes"] = parse_time_to_minutes(extracted.get("work_time"))
     extracted["travel_time_minutes"] = parse_time_to_minutes(extracted.get("travel_time"))
+    # 修理内容に「特自検」または「特定自主点検」が含まれるか判定
+    repair_summary = extracted.get("repair_summary") or ""
+    extracted["has_tokujiken"] = (
+        "特自検" in repair_summary or "特定自主点検" in repair_summary
+    )
 
     normalized_customer, customer_type = normalize_customer(extracted.get("customer"))
     extracted["customer"] = normalized_customer

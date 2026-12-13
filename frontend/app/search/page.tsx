@@ -22,6 +22,7 @@ const initialSearchParams: SearchParams = {
   supplier: '',
   status: '',
   repair_location_type: '',
+  has_tokujiken: '',
 };
 
 // 金額文字列（"1,000" など）を数値に変換するヘルパー

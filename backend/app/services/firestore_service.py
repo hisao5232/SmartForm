@@ -98,13 +98,30 @@ class FirestoreService:
             is_match = True
             doc_date = str(extracted.get("date") or "").strip()
             for key, target_val in search_params.items():
-                if not target_val:
+                if key == "has_tokujiken":
+                    if target_val is None or target_val == "":
+                        continue
+                elif not target_val:
                     continue
                 target_val_str = str(target_val).strip()
 
                 # --- status フィルタ（新規追加） ---
                 # extracted_data 内ではなく、ドキュメント直下の status フィールドを見る
-                if key == "status":
+                # 特自検の有無（Boolean完全一致）
+                if key == "has_tokujiken":
+                    field_val = extracted.get("has_tokujiken")
+                    target_bool = (
+                        target_val if isinstance(target_val, bool)
+                        else str(target_val).lower() == "true"
+                    )
+                    if field_val is None:
+                        is_match = False
+                        break
+                    if field_val != target_bool:
+                        is_match = False
+                        break
+
+                elif key == "status":
                     if str(data.get("status") or "") != target_val_str:
                         is_match = False
                         break

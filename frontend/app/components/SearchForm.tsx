@@ -17,6 +17,7 @@ export interface SearchParams {
   supplier: string;
   status: string;
   repair_location_type: string;  // ← 追加（'', 'on_site', 'dispatch'）
+  has_tokujiken: string;
 }
 
 interface SearchFormProps {
@@ -211,6 +212,22 @@ export default function SearchForm({
             <option value="">すべて</option>
             <option value="on_site">🏭 通常修理</option>
             <option value="dispatch">🚚 出張修理</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">
+            特自検の有無
+          </label>
+          <select
+            name="has_tokujiken"
+            value={searchParams.has_tokujiken}
+            onChange={handleChange}
+            className="w-full p-2.5 border border-slate-300 rounded-lg text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
+          >
+            <option value="">すべて</option>
+            <option value="true">特自検あり</option>
+            <option value="false">特自検なし</option>
           </select>
         </div>
 

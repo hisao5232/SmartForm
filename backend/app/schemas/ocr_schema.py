@@ -86,6 +86,7 @@ class ExtractedData(BaseModel):
     hour_meter: Optional[str] = Field(default=None, description="アワーメーター")
     repair_staff: Optional[str] = Field(default=None, description="修理担当者名")
     repair_summary: Optional[str] = Field(default=None, description="修理内容・作業概要 (例: 特定自主点検)")
+    has_tokujiken: Optional[bool] = Field(default=None, description="修理内容に「特自検」の文字が含まれる場合はtrue、含まれない場合はfalse")
     work_time: Optional[str] = Field(
         default=None,
         description="工賃の作業時間。'H30M'のように時間の数字が空欄の場合はHを省略して'30M'として出力し、"

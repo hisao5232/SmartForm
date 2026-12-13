@@ -16,6 +16,7 @@ export interface ExtractedData {
   customer_type?: 'own_lease' | 'client' | string;
   site_name?: string;                                      // ← 追加
   repair_location_type?: 'on_site' | 'dispatch' | string;   // ← 追加
+  has_tokujiken?: boolean;
   machine_name?: string;
   management_no?: string;
   hour_meter?: string | number;
@@ -37,6 +38,7 @@ export interface DocumentData {
   error?: string;
   raw_text?: string;
   extracted_data?: ExtractedData;
+  has_tokujiken?: boolean;
   created_at?: string;
   updated_at?: string;
 }
@@ -176,6 +178,26 @@ export default function DocumentCard({ doc, onEdit, onDelete }: DocumentCardProp
                 )}
               </span>
             </div>
+
+            <div>
+              <span className="text-xs text-slate-500 font-semibold block">特自検の有無</span>
+              <span
+                className={`inline-block rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                  ext.has_tokujiken === true
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : ext.has_tokujiken === false
+                      ? 'bg-slate-100 text-slate-600'
+                      : 'bg-amber-100 text-amber-700'
+                }`}
+              >
+                {ext.has_tokujiken === true
+                  ? '特自検あり'
+                  : ext.has_tokujiken === false
+                    ? '特自検なし'
+                    : '未判定'}
+              </span>
+            </div>
+
             <div>
               <span className="text-xs text-slate-500 font-semibold block">担当者名</span>
               <span className="font-medium text-slate-800">{ext.repair_staff || '-'}</span>
