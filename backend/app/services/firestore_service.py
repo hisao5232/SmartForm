@@ -15,8 +15,79 @@ class FirestoreService:
             doc_dict["created_at"] = doc_dict["created_at"].isoformat()
         if "updated_at" in doc_dict and isinstance(doc_dict["updated_at"], datetime):
             doc_dict["updated_at"] = doc_dict["updated_at"].isoformat()
+        if "uploaded_at" in doc_dict and isinstance(doc_dict["uploaded_at"], datetime):
+            doc_dict["uploaded_at"] = doc_dict["uploaded_at"].isoformat()
         return doc_dict
 
+    async def create_upload_history(
+        self,
+        task_id: str,
+        filename: str,
+        user_name: str,
+    ) -> str:
+        """アップロード受付時の履歴を作成"""
+        now = datetime.now(timezone.utc)
+        data = {
+            "id": task_id,
+            "filename": filename,
+            "user_name": user_name,
+            "status": "queued",
+            "retry_count": 0,
+            "uploaded_at": now,
+            "created_at": now,
+            "raw_text": "",
+            "extracted_data": {},
+        }
+        await self.db.collection("transcriptions").document(task_id).set(data)
+        return task_id
+
+    async def update_upload_status(
+        self,
+        task_id: str,
+        status: str,
+        retry_count: int | None = None,
+        error: str | None = None,
+    ) -> None:
+        """アップロード履歴の状態を更新"""
+        update_data = {
+            "status": status,
+            "updated_at": datetime.now(timezone.utc),
+        }
+        if retry_count is not None:
+            update_data["retry_count"] = retry_count
+        if error is not None:
+            update_data["error"] = error
+
+        await self.db.collection("transcriptions").document(task_id).update(
+            update_data
+        )
+
+    async def get_upload_history(
+        self,
+        limit: int = 10,
+        start_after: str | None = None,
+    ) -> dict:
+        """アップロード履歴をカーソル方式で取得"""
+        query = (
+            self.db.collection("transcriptions")
+            .order_by("uploaded_at", direction=firestore.Query.DESCENDING)
+            .limit(limit)
+        )
+
+        if start_after:
+            cursor_doc = await self.db.collection("transcriptions").document(
+                start_after
+            ).get()
+            if cursor_doc.exists:
+                query = query.start_after(cursor_doc)
+
+        docs = await query.get()
+        items = [self._format_doc(doc.to_dict()) for doc in docs]
+
+        return {
+            "items": items,
+            "next_cursor": docs[-1].id if len(docs) == limit else None,
+        }
     async def get_task_document(self, task_id: str) -> dict | None:
         """task_idに対応するFirestoreドキュメントを取得"""
         doc_ref = self.db.collection("transcriptions").document(task_id)
@@ -43,7 +114,7 @@ class FirestoreService:
             "extracted_data": result_json.get("extracted_data", {}),
             "created_at": datetime.now(timezone.utc)
         }
-        await doc_ref.set(data)
+        await doc_ref.set(data, merge=True)
         return task_id
 
     async def save_failed_task(
@@ -66,18 +137,38 @@ class FirestoreService:
             "extracted_data": {},
             "created_at": datetime.now(timezone.utc)
         }
-        await doc_ref.set(data)
+        await doc_ref.set(data, merge=True)
         return task_id
 
     async def get_documents(self, limit: int = 20) -> list:
         """
-        保存済みドキュメント一覧を最新順で取得
+        OCR完了・失敗したドキュメントだけを最新順で取得
         """
-        query = self.db.collection("transcriptions").order_by(
-            "created_at", direction=firestore.Query.DESCENDING
-        ).limit(limit)
+        query = (
+            self.db.collection("transcriptions")
+            .where(
+                filter=firestore.FieldFilter(
+                    "status", "in", ["completed", "failed"]
+                )
+            )
+            .order_by("created_at", direction=firestore.Query.DESCENDING)
+            .limit(limit)
+        )
         docs = await query.get()
-        return [self._format_doc(doc.to_dict()) for doc in docs]
+
+        results = []
+        for doc in docs:
+            data = self._format_doc(doc.to_dict())
+
+            if data.get("status") not in ("completed", "failed"):
+                continue
+
+            results.append(data)
+
+            if len(results) >= limit:
+                break
+
+        return results
 
     async def search_documents(self, search_params: dict) -> list:
         """
@@ -85,12 +176,24 @@ class FirestoreService:
         テキスト項目（機械名、部品名等）の内部は全角・半角スペース区切りで OR（いずれかに一致）判定。
         status を指定した場合、完全一致でそのステータス（completed / failed）のみに絞り込む。
         """
-        docs = await self.db.collection("transcriptions").order_by(
-            "created_at", direction=firestore.Query.DESCENDING
-        ).get()
+        query = (
+            self.db.collection("transcriptions")
+            .where(
+                filter=firestore.FieldFilter(
+                    "status", "in", ["completed", "failed"]
+                )
+            )
+            .order_by("created_at", direction=firestore.Query.DESCENDING)
+        )
+        docs = await query.get()
         results = []
+
         for doc in docs:
             data = self._format_doc(doc.to_dict())
+
+            if data.get("status") not in ("completed", "failed"):
+                continue
+
             extracted = data.get("extracted_data", {})
             if not search_params:
                 results.append(data)
@@ -125,7 +228,7 @@ class FirestoreService:
                     if str(data.get("status") or "") != target_val_str:
                         is_match = False
                         break
-                    
+
                 elif key == "customer_type":
                     field_val = str(extracted.get("customer_type") or "")
                     if field_val != target_val_str:

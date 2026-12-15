@@ -38,7 +38,7 @@ export default function HomePage() {
             SmartFormへようこそ。手書き報告書のOCR読み取りおよびデータベース検索を開始できます。
           </p>
 
-          <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-3">
             <ActionCard
               title="📄 報告書アップロード (OCR)"
               description="手書き報告書の画像・PDFをアップロードしてテキスト化します。"
@@ -48,6 +48,11 @@ export default function HomePage() {
               title="🔍 データベース検索"
               description="蓄積された過去の報告書データから検索・閲覧できます。"
               href="/search"
+            />
+            <ActionCard
+              title="📋 アップロード履歴"
+              description="全ユーザーのアップロード状況、OCR処理状態、再試行状況を確認できます。"
+              href="/history"
             />
           </div>
         </div>

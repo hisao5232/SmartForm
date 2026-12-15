@@ -65,6 +65,10 @@ async def upload_pdf(
     if not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="PDFファイルを選択してください。")
 
+    task_id = None
+    gcs_uri = None
+    history_created = False
+
     try:
         task_id = str(uuid.uuid4())
         blob_name = f"temp/{task_id}_{file.filename}"
@@ -72,7 +76,25 @@ async def upload_pdf(
         pdf_bytes = await file.read()
         gcs_uri = await gcs_service.upload_bytes(pdf_bytes, blob_name)
 
-        await tasks_service.create_ocr_task(gcs_uri=gcs_uri, filename=file.filename, task_id=task_id)
+        user_name = (
+            current_user.get("name")
+            or current_user.get("email")
+            or "不明"
+        )
+
+        await firestore_service.create_upload_history(
+            task_id=task_id,
+            filename=file.filename,
+            user_name=user_name,
+        )
+
+        history_created = True
+
+        await tasks_service.create_ocr_task(
+            gcs_uri=gcs_uri,
+            filename=file.filename,
+            task_id=task_id,
+        )
 
         return {
             "status": "accepted",
@@ -81,9 +103,28 @@ async def upload_pdf(
             "filename": file.filename
         }
     except Exception as e:
-        logging.error(f"Upload failed: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"ファイル受領処理に失敗しました: {str(e)}")
+        logging.exception("Upload failed")
 
+        if history_created and task_id:
+            try:
+                await firestore_service.update_upload_status(
+                    task_id,
+                    status="failed",
+                    error=str(e),
+                )
+            except Exception:
+                logging.exception("Failed to update upload history")
+
+        if gcs_uri:
+            try:
+                await gcs_service.delete_file(gcs_uri)
+            except Exception:
+                logging.exception("Failed to clean up uploaded PDF")
+
+        raise HTTPException(
+            status_code=500,
+            detail="ファイル受領処理に失敗しました。",
+        )
 
 # --- 2. バックグラウンドワーカーエンドポイント（Cloud Tasks から呼び出し） ---
 
@@ -113,6 +154,11 @@ async def process_ocr_task(
             }
 
         # 2. PDFダウンロード・OCR解析
+        await firestore_service.update_upload_status(
+            payload.task_id,
+            status="processing",
+            retry_count=retry_count,
+        )
         pdf_bytes = await gcs_service.download_bytes(payload.gcs_uri)
         result_json = await gemini_service.transcribe_pdf(pdf_bytes)
 
@@ -179,6 +225,13 @@ async def process_ocr_task(
                 payload, f"再試行上限に到達しました: {e}"
             )
 
+        await firestore_service.update_upload_status(
+            payload.task_id,
+            status="retrying",
+            retry_count=retry_count,
+            error=str(e),
+        )
+
         raise HTTPException(
             status_code=500,
             detail=f"一時的な処理エラー: {type(e).__name__}"
@@ -193,12 +246,38 @@ async def process_ocr_task(
                 f"予期しないエラーで再試行上限に到達しました: {type(e).__name__}"
             )
 
+        await firestore_service.update_upload_status(
+            payload.task_id,
+            status="retrying",
+            retry_count=retry_count,
+            error=str(e),
+        )
+
         raise HTTPException(
             status_code=500,
             detail=f"OCR解析・保存処理に失敗しました: {type(e).__name__}"
         )
 
 # --- 既存のエンドポイント（変更なし） ---
+# --- アップロード履歴取得API ---
+@router.get("/upload-history")
+async def get_upload_history(
+    limit: int = Query(10, ge=1, le=50),
+    cursor: Optional[str] = Query(None),
+    current_user: dict = Depends(require_totp_user),
+):
+    try:
+        history = await firestore_service.get_upload_history(
+            limit=limit,
+            start_after=cursor,
+        )
+        return history
+    except Exception:
+        logging.exception("Failed to retrieve upload history")
+        raise HTTPException(
+            status_code=500,
+            detail="アップロード履歴の取得に失敗しました",
+        )
 
 @router.get("/documents")
 async def get_documents(

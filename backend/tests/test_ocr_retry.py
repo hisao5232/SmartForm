@@ -28,6 +28,7 @@ class TestOCRRetryHandling(unittest.IsolatedAsyncioTestCase):
         self, gemini, gcs, firestore
     ):
         firestore.get_task_document = AsyncMock(return_value=None)
+        firestore.update_upload_status = AsyncMock()
         gcs.download_bytes = AsyncMock(return_value=b"dummy")
         gemini.transcribe_pdf = AsyncMock(
             side_effect=TransientError("temporary error")
@@ -49,6 +50,7 @@ class TestOCRRetryHandling(unittest.IsolatedAsyncioTestCase):
         self, gemini, gcs, firestore, save_final
     ):
         firestore.get_task_document = AsyncMock(return_value=None)
+        firestore.update_upload_status = AsyncMock()
         gcs.download_bytes = AsyncMock(return_value=b"dummy")
         gemini.transcribe_pdf = AsyncMock(
             side_effect=TransientError("temporary error")
