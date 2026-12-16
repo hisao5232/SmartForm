@@ -14,6 +14,7 @@ const initialSearchParams: SearchParams = {
   customer: '',
   customer_type: '',
   machine_name: '',
+  machine_category: '',
   management_no: '',
   repair_staff: '',
   repair_summary: '',

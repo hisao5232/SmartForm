@@ -5,7 +5,7 @@ Geminiの解析結果に対する、Python側の正規化・クリーニング�
 
 import logging
 import unicodedata
-from app.services.master_data import lookup_machine_name, get_staff_names, get_staff_offices
+from app.services.master_data import lookup_machine_name, lookup_machine_category, get_staff_names, get_staff_offices
 import re
 import difflib
 from typing import Optional
@@ -138,6 +138,9 @@ def apply_all_normalizations(extracted: dict) -> dict:
     extracted["customer_type"] = customer_type
     extracted["machine_name"] = resolve_machine_name(
         extracted.get("management_no"), extracted.get("machine_name")
+    )
+    extracted["machine_category"] = lookup_machine_category(
+        extracted.get("management_no")
     )
     extracted["repair_staff"] = normalize_staff(extracted.get("repair_staff"))
     extracted["repair_location_type"] = classify_repair_location(extracted.get("site_name"))

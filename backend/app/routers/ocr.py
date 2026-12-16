@@ -299,6 +299,7 @@ async def search_documents(
     customer: Optional[str] = Query(None, description="顧客名/納入先"),
     customer_type: Optional[str] = Query(None, description="得意先区分 (own_lease / client)"),  # ← 追加
     machine_name: Optional[str] = Query(None, description="機種/型式"),
+    machine_category: Optional[str] = Query(None, description="機械分類 (重機 / 小物 / 車両)"),
     management_no: Optional[str] = Query(None, description="管理番号/機番"),
     repair_staff: Optional[str] = Query(None, description="修理担当者"),
     repair_summary: Optional[str] = Query(None, description="修理概要/症状"),
@@ -318,6 +319,7 @@ async def search_documents(
             "customer": customer,
             "customer_type": customer_type,
             "machine_name": machine_name,
+            "machine_category": machine_category,
             "management_no": management_no,
             "repair_staff": repair_staff,
             "repair_summary": repair_summary,

@@ -1,7 +1,5 @@
 """
-GitHubに上げない社内マスターデータ（管理番号→機械名、担当者名）の読み込み。
-実データは app/private/ に置く（.gitignore済み）。
-ファイルが無い・壊れている場合も、空のデータとして動き続ける（OCR自体は止めない）。
+GitHubに上げない社内マスターデータ（管理番号→機械名・機械分類、担当者名）の読み込み。
 """
 
 import json
@@ -15,13 +13,14 @@ from typing import Optional
 MACHINES_JSON_PATH = Path("/secrets/machines/machines.json")
 STAFF_JSON_PATH = Path("/secrets/staff/staff.json")
 
+VALID_MACHINE_CATEGORIES = {"重機", "小物", "車両"}
+
 def normalize_key(value) -> str:
-    """全角→半角にし、空白とハイフンを除いた比較用のキーにする（'６８３４５' → '68345'）"""
+    """全角→半角にし、空白とハイフンを除いた比較用キーにする。"""
     if value is None:
         return ""
     s = unicodedata.normalize("NFKC", str(value))
-    return re.sub(r"[\s\-]", "", s)
-
+    return re.sub(r"[\s\-]", "", s).upper()
 
 def _load_json(filename: str, default):
     path = MACHINES_JSON_PATH if filename == "machines.json" else STAFF_JSON_PATH
@@ -36,7 +35,8 @@ def _load_json(filename: str, default):
 
 @lru_cache(maxsize=1)
 def get_machine_master() -> tuple:
-    """(完全一致の辞書, 範囲のリスト) を返す。範囲は (開始, 終了, 機械名) で、両端を含む。"""
+    """(完全一致の辞書, 範囲のリスト) を返す。"""
+
     raw = _load_json("machines.json", {})
     if not isinstance(raw, dict):
         raw = {}
@@ -44,46 +44,114 @@ def get_machine_master() -> tuple:
     if "ranges" in raw or "exact" in raw:
         exact_raw = raw.get("exact", {})
         ranges_raw = raw.get("ranges", [])
-    else:  # 従来の形式（管理番号→機械名だけの辞書）
+    else:
         exact_raw, ranges_raw = raw, []
+
     if not isinstance(exact_raw, dict):
         exact_raw = {}
     if not isinstance(ranges_raw, list):
         ranges_raw = []
 
-    exact = {normalize_key(k): str(v).strip() for k, v in exact_raw.items()}
+    exact = {}
+    for key, value in exact_raw.items():
+        normalized_key = normalize_key(key)
+        if isinstance(value, dict):
+            name = str(value.get("name", "")).strip()
+            category = value.get("category")
+        else:
+            name = str(value).strip()
+            category = None
+
+        exact[normalized_key] = {
+            "name": name,
+            "category": category if category in VALID_MACHINE_CATEGORIES else None,
+        }
+
     ranges = []
-    for r in ranges_raw:
+    for item in ranges_raw:
         try:
-            ranges.append((int(r["from"]), int(r["to"]), str(r["name"]).strip()))
-        except (KeyError, TypeError, ValueError):
-            logging.error(f"[master] machines.json の ranges に不正な行があります: {r}")
+            start = normalize_key(item["from"])
+            end = normalize_key(item["to"])
+            name = str(item["name"]).strip()
+            category = item.get("category")
+
+            if not start or not end or not name:
+                raise ValueError("管理番号または機械名が空です")
+
+            if category not in VALID_MACHINE_CATEGORIES:
+                category = None
+
+            # 数字だけの範囲は数値として比較する
+            if start.isdigit() and end.isdigit():
+                ranges.append(("numeric", int(start), int(end), name, category))
+            else:
+                # 英数字の範囲は同じ桁数・形式の場合のみ比較する
+                if len(start) != len(end) or not start.isalnum() or not end.isalnum():
+                    raise ValueError("英数字範囲の形式が不正です")
+                if not start.isdigit() and not end.isdigit():
+                    match_start = re.fullmatch(r'([A-Z0-9]*[A-Z])([0-9]+)', start)
+                    match_end = re.fullmatch(r'([A-Z0-9]*[A-Z])([0-9]+)', end)
+                    if not match_start or not match_end:
+                        raise ValueError("英数字範囲の形式が不正です")
+                    if match_start.group(1) != match_end.group(1):
+                        raise ValueError("英数字範囲の接頭辞が一致しません")
+                    if len(match_start.group(2)) != len(match_end.group(2)):
+                        raise ValueError("数字部分の桁数が一致しません")
+                    prefix = match_start.group(1)
+                    start_num = int(match_start.group(2))
+                    end_num = int(match_end.group(2))
+                    ranges.append(("alphanumeric", prefix, start_num, end_num, name, category))
+                else:
+                    raise ValueError("開始・終了の形式が一致しません")
+
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
+            logging.error(f"[master] machines.json の ranges に不正な行があります: {item} ({e})")
+
     logging.info(f"[master] machines loaded: exact={len(exact)}, ranges={len(ranges)}")
     return exact, tuple(ranges)
 
-
-def lookup_machine_name(management_no) -> Optional[str]:
-    """管理番号から機械名を引く。完全一致を先に探し、無ければ範囲で探す。見つからなければNone。"""
+def _lookup_machine(management_no):
     key = normalize_key(management_no)
     if not key:
         return None
+
     exact, ranges = get_machine_master()
+
     if key in exact:
         return exact[key]
-    if key.isdigit():
-        n = int(key)
-        for lo, hi, name in ranges:
-            if lo <= n <= hi:
-                return name
+
+    for item in ranges:
+        if item[0] == "numeric":
+            _, start, end, name, category = item
+            if key.isdigit() and start <= int(key) <= end:
+                return {"name": name, "category": category}
+
+        elif item[0] == "alphanumeric":
+            _, prefix, start_num, end_num, name, category = item
+            if key.startswith(prefix):
+                suffix = key[len(prefix):]
+                if suffix.isdigit() and start_num <= int(suffix) <= end_num:
+                    return {"name": name, "category": category}
+
     return None
 
+def lookup_machine_name(management_no) -> Optional[str]:
+    """管理番号から機械名を取得する。"""
+    result = _lookup_machine(management_no)
+    return result.get("name") if result else None
+
+def lookup_machine_category(management_no) -> Optional[str]:
+    """管理番号から機械分類（重機・小物・車両）を取得する。"""
+    result = _lookup_machine(management_no)
+    return result.get("category") if result else None
 
 @lru_cache(maxsize=1)
 def get_staff_offices() -> dict:
-    """担当者名 → 所属（工場/大和/町田/厚木/相模原）。所属が未設定ならNone。"""
+    """担当者名 → 所属を返す。"""
     raw = _load_json("staff.json", [])
     if not isinstance(raw, list):
         raw = []
+
     staff = {}
     for item in raw:
         if isinstance(item, str):
@@ -93,12 +161,12 @@ def get_staff_offices() -> dict:
             office = str(item.get("office", "")).strip() or None
         else:
             continue
+
         if name:
             staff[name] = office
+
     logging.info(f"[master] staff loaded: {len(staff)}")
     return staff
 
-
 def get_staff_names() -> tuple:
     return tuple(get_staff_offices().keys())
-    

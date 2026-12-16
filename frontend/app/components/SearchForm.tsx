@@ -9,6 +9,7 @@ export interface SearchParams {
   customer: string;
   customer_type: string;
   machine_name: string;
+  machine_category: string;
   management_no: string;
   repair_staff: string;
   repair_summary: string;
@@ -152,6 +153,21 @@ export default function SearchForm({
             className="w-full p-2.5 border border-slate-300 rounded-lg text-slate-800 bg-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
           />
         </div>
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">機械分類</label>
+          <select
+            name="machine_category"
+            value={searchParams.machine_category}
+            onChange={handleChange}
+            className="w-full p-2.5 border border-slate-300 rounded-lg text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
+          >
+            <option value="">すべて</option>
+            <option value="重機">重機</option>
+            <option value="小物">小物</option>
+            <option value="車両">車両</option>
+          </select>
+        </div>
+
         <div>
           <label className="block text-xs font-semibold text-slate-600 mb-1">管理番号</label>
           <input
