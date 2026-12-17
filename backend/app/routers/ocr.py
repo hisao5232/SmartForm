@@ -343,6 +343,43 @@ async def search_documents(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.get("/analytics")
+async def get_analytics(
+    start_date: Optional[str] = Query(None, description="開始日 (YYYY-MM-DD)"),
+    end_date: Optional[str] = Query(None, description="終了日 (YYYY-MM-DD)"),
+    current_user: dict = Depends(require_totp_user),
+):
+    """機械分類ごとの作業者別集計を取得する。"""
+    try:
+        for label, value in [("開始日", start_date), ("終了日", end_date)]:
+            if value:
+                try:
+                    datetime.strptime(value, "%Y-%m-%d")
+                except ValueError:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"{label}はYYYY-MM-DD形式で指定してください",
+                    )
+
+        if start_date and end_date and start_date > end_date:
+            raise HTTPException(
+                status_code=400,
+                detail="開始日は終了日以前の日付を指定してください",
+            )
+
+        results = await firestore_service.get_machine_category_staff_analytics(
+            start_date=start_date,
+            end_date=end_date,
+        )
+        return {"results": results}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.exception("分析データの取得に失敗しました")
+        raise HTTPException(status_code=500, detail="分析データの取得に失敗しました")
+
+
 @router.put("/documents/{doc_id}")
 async def update_document(
     doc_id: str,

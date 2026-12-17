@@ -1,0 +1,92 @@
+import unittest
+from unittest.mock import AsyncMock, MagicMock
+
+from google.cloud import firestore
+
+# テスト時は実際のFirestore認証を行わない
+with unittest.mock.patch.object(firestore, "AsyncClient", return_value=MagicMock()):
+    from app.services.firestore_service import firestore_service
+
+
+class TestAnalytics(unittest.IsolatedAsyncioTestCase):
+
+    def setUp(self):
+        self.docs = [
+            {"date": "2026-12-01", "machine_category": "重機", "repair_staff": "田中"},
+            {"date": "2026-12-02", "machine_category": "重機", "repair_staff": "田中"},
+            {"date": "2026-12-03", "machine_category": "重機", "repair_staff": "佐藤"},
+            {"date": "2026-12-04", "machine_category": "小物", "repair_staff": "佐藤"},
+            {"date": "2026-12-05", "machine_category": "車両", "repair_staff": "鈴木"},
+        ]
+
+    async def run_analytics(self, records, start_date=None, end_date=None):
+        mock_docs = []
+        for record in records:
+            doc = MagicMock()
+            doc.to_dict.return_value = {
+                "status": "completed",
+                "extracted_data": record,
+            }
+            mock_docs.append(doc)
+
+        mock_query = MagicMock()
+        mock_query.where.return_value = mock_query
+        mock_query.get = AsyncMock(return_value=mock_docs)
+
+        mock_db = MagicMock()
+        mock_db.collection.return_value = mock_query
+
+        original_db = firestore_service.db
+        firestore_service.db = mock_db
+        try:
+            return await firestore_service.get_machine_category_staff_analytics(
+                start_date=start_date,
+                end_date=end_date,
+            )
+        finally:
+            firestore_service.db = original_db
+
+    async def test_category_and_staff_counts(self):
+        result = await self.run_analytics(self.docs)
+
+        self.assertEqual(result["重機"]["total"], 3)
+        self.assertEqual(result["重機"]["staff"][0]["name"], "田中")
+        self.assertEqual(result["重機"]["staff"][0]["count"], 2)
+        self.assertEqual(result["重機"]["staff"][0]["percentage"], 66.7)
+        self.assertEqual(result["小物"]["total"], 1)
+        self.assertEqual(result["車両"]["total"], 1)
+
+    async def test_date_range_filter(self):
+        result = await self.run_analytics(
+            self.docs,
+            start_date="2026-12-02",
+            end_date="2026-12-04",
+        )
+
+        self.assertEqual(result["重機"]["total"], 2)
+        self.assertEqual(result["小物"]["total"], 1)
+        self.assertEqual(result["車両"]["total"], 0)
+
+    async def test_empty_data(self):
+        result = await self.run_analytics([])
+
+        for category in ["重機", "小物", "車両"]:
+            self.assertEqual(result[category]["total"], 0)
+            self.assertEqual(result[category]["staff"], [])
+
+    async def test_missing_staff_and_unknown_category_are_skipped(self):
+        records = self.docs + [
+            {"date": "2026-12-06", "machine_category": "重機"},
+            {"date": "2026-12-06", "machine_category": "その他", "repair_staff": "山田"},
+        ]
+
+        result = await self.run_analytics(records)
+
+        self.assertEqual(result["重機"]["total"], 3)
+        self.assertEqual(result["重機"]["total"], sum(
+            item["count"] for item in result["重機"]["staff"]
+        ))
+
+
+if __name__ == "__main__":
+    unittest.main()

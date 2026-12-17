@@ -347,4 +347,61 @@ class FirestoreService:
         return True
 
 
+    async def get_machine_category_staff_analytics(
+        self,
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> dict:
+        """完了済みデータを機械分類・作業者別に集計する。"""
+        categories = ["重機", "小物", "車両"]
+        grouped = {category: {} for category in categories}
+
+        query = self.db.collection("transcriptions").where(
+            filter=firestore.FieldFilter("status", "==", "completed")
+        )
+        docs = await query.get()
+
+        for doc in docs:
+            data = doc.to_dict() or {}
+            extracted = data.get("extracted_data") or {}
+            if not isinstance(extracted, dict):
+                continue
+
+            report_date = str(extracted.get("date") or "").strip()
+            if not report_date:
+                continue
+            if start_date and report_date < start_date:
+                continue
+            if end_date and report_date > end_date:
+                continue
+
+            category = str(extracted.get("machine_category") or "").strip()
+            staff = str(extracted.get("repair_staff") or "").strip()
+            if category not in grouped or not staff:
+                continue
+
+            grouped[category][staff] = grouped[category].get(staff, 0) + 1
+
+        result = {}
+        for category in categories:
+            staff_counts = grouped[category]
+            total = sum(staff_counts.values())
+            result[category] = {
+                "total": total,
+                "staff": [
+                    {
+                        "name": name,
+                        "count": count,
+                        "percentage": round(count / total * 100, 1) if total else 0,
+                    }
+                    for name, count in sorted(
+                        staff_counts.items(),
+                        key=lambda item: (-item[1], item[0]),
+                    )
+                ],
+            }
+
+        return result
+
+
 firestore_service = FirestoreService()
