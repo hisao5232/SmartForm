@@ -269,14 +269,18 @@ def resolve_machine_name(management_no: Optional[str], read_name: Optional[str])
 
 def apply_staff_office_rule(extracted: dict) -> dict:
     """
-    担当者の所属が営業所（大和/町田/厚木/相模原）なら、現場名をその営業所にして通常修理に固定する。
-    工場所属・所属未設定・リストにない担当者は何もしない（現場名から従来通り判定する）。
+    営業所所属の担当者は、出張費作業時間が未入力または0分の場合、
+    現場名を所属営業所にして通常修理に固定する。
+    出張費作業時間が0分以外なら、現場名による通常の判定を維持する。
     """
     staff = extracted.get("repair_staff")
     office = get_staff_offices().get(staff) if staff else None
-    if office in BRANCH_OFFICES:
+    travel_time_minutes = extracted.get("travel_time_minutes")
+
+    if office in BRANCH_OFFICES and travel_time_minutes in (None, 0):
         extracted["site_name"] = f"{office}営業所"
         extracted["repair_location_type"] = "on_site"
+
     return extracted
 
 def normalize_staff(value: Optional[str]) -> Optional[str]:
