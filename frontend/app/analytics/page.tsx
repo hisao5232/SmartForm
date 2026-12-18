@@ -55,6 +55,15 @@ export default function AnalyticsPage() {
 
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+
+  // 分析の絞り込み条件
+  const [machineCategory, setMachineCategory] = useState('');
+  const [repairStaff, setRepairStaff] = useState('');
+  const [customerType, setCustomerType] = useState('');
+  const [repairLocationType, setRepairLocationType] = useState('');
+  const [hasTokujiken, setHasTokujiken] = useState('');
+  const [staffList, setStaffList] = useState<string[]>([]);
+
   const [results, setResults] = useState<AnalyticsResults>(emptyResults);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +75,44 @@ export default function AnalyticsPage() {
     }
   }, [user, authLoading, mfaVerified, router]);
 
-  const fetchAnalytics = useCallback(async (requestedStartDate: string, requestedEndDate: string) => {
+  // 担当者マスターを取得
+  useEffect(() => {
+    const fetchStaff = async () => {
+      if (!user || !mfaVerified) return;
+
+      try {
+        const idToken = await user.getIdToken();
+        const res = await fetch(`${API_BASE_URL}/api/v1/ocr/staff`, {
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+          },
+        });
+
+        if (!res.ok) {
+          throw new Error('担当者一覧の取得に失敗しました。');
+        }
+
+        const data = await res.json();
+        setStaffList(data.staff || []);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : '担当者一覧の取得に失敗しました。'
+        );
+      }
+    };
+
+    fetchStaff();
+  }, [user, mfaVerified]);
+
+  const fetchAnalytics = useCallback(async (
+    requestedStartDate: string,
+    requestedEndDate: string,
+    requestedMachineCategory = '',
+    requestedRepairStaff = '',
+    requestedCustomerType = '',
+    requestedRepairLocationType = '',
+    requestedHasTokujiken = '',
+  ) => {
     if (!user || !mfaVerified) return;
 
     if (requestedStartDate && requestedEndDate && requestedStartDate > requestedEndDate) {
@@ -83,6 +129,11 @@ export default function AnalyticsPage() {
 
       if (requestedStartDate) params.set('start_date', requestedStartDate);
       if (requestedEndDate) params.set('end_date', requestedEndDate);
+      if (requestedMachineCategory) params.set('machine_category', requestedMachineCategory);
+      if (requestedRepairStaff) params.set('repair_staff', requestedRepairStaff);
+      if (requestedCustomerType) params.set('customer_type', requestedCustomerType);
+      if (requestedRepairLocationType) params.set('repair_location_type', requestedRepairLocationType);
+      if (requestedHasTokujiken) params.set('has_tokujiken', requestedHasTokujiken);
 
       const query = params.toString();
       const url = `${API_BASE_URL}/api/v1/ocr/analytics${query ? `?${query}` : ''}`;
@@ -161,14 +212,6 @@ export default function AnalyticsPage() {
             </label>
 
             <button
-              onClick={() => fetchAnalytics(startDate, endDate)}
-              disabled={loading}
-              className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-            >
-              {loading ? '集計中...' : '集計する'}
-            </button>
-
-            <button
               onClick={() => {
                 setStartDate('');
                 setEndDate('');
@@ -180,8 +223,115 @@ export default function AnalyticsPage() {
             </button>
           </div>
 
+          <h3 className="mb-4 mt-6 font-semibold text-slate-800">絞り込み条件</h3>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="flex flex-col gap-1 text-sm text-slate-600">
+              機械分類
+              <select
+                value={machineCategory}
+                onChange={(e) => setMachineCategory(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800"
+              >
+                <option value="">すべて</option>
+                <option value="重機">重機</option>
+                <option value="小物">小物</option>
+                <option value="車両">車両</option>
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1 text-sm text-slate-600">
+              担当者
+              <select
+                value={repairStaff}
+                onChange={(e) => setRepairStaff(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800"
+              >
+                <option value="">すべて</option>
+                {staffList.map((staff) => (
+                  <option key={staff} value={staff}>{staff}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1 text-sm text-slate-600">
+              顧客区分
+              <select
+                value={customerType}
+                onChange={(e) => setCustomerType(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800"
+              >
+                <option value="">すべて</option>
+                <option value="own_lease">自社リース</option>
+                <option value="client">客先</option>
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1 text-sm text-slate-600">
+              修理場所
+              <select
+                value={repairLocationType}
+                onChange={(e) => setRepairLocationType(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800"
+              >
+                <option value="">すべて</option>
+                <option value="on_site">通常修理</option>
+                <option value="dispatch">出張修理</option>
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1 text-sm text-slate-600">
+              特自検
+              <select
+                value={hasTokujiken}
+                onChange={(e) => setHasTokujiken(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800"
+              >
+                <option value="">すべて</option>
+                <option value="true">あり</option>
+                <option value="false">なし</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="mt-5 flex flex-wrap gap-3">
+            <button
+              onClick={() => fetchAnalytics(
+                startDate,
+                endDate,
+                machineCategory,
+                repairStaff,
+                customerType,
+                repairLocationType,
+                hasTokujiken,
+              )}
+              disabled={loading}
+              className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              {loading ? '集計中...' : 'この条件で集計する'}
+            </button>
+
+            <button
+              onClick={() => {
+                setStartDate('');
+                setEndDate('');
+                setMachineCategory('');
+                setRepairStaff('');
+                setCustomerType('');
+                setRepairLocationType('');
+                setHasTokujiken('');
+                fetchAnalytics('', '', '', '', '', '', '');
+              }}
+              disabled={loading}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+            >
+              すべての条件をクリア
+            </button>
+          </div>
+
           <p className="mt-3 text-xs text-slate-500">
-            開始日・終了日を両方未指定にすると全期間を集計します。
+            期間・絞り込み条件を指定して「この条件で集計する」を押してください。
+            すべて未指定の場合は全期間・全件を集計します。
           </p>
         </section>
 

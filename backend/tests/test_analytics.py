@@ -12,14 +12,20 @@ class TestAnalytics(unittest.IsolatedAsyncioTestCase):
 
     def setUp(self):
         self.docs = [
-            {"date": "2026-12-01", "machine_category": "重機", "repair_staff": "田中"},
-            {"date": "2026-12-02", "machine_category": "重機", "repair_staff": "田中"},
-            {"date": "2026-12-03", "machine_category": "重機", "repair_staff": "佐藤"},
-            {"date": "2026-12-04", "machine_category": "小物", "repair_staff": "佐藤"},
-            {"date": "2026-12-05", "machine_category": "車両", "repair_staff": "鈴木"},
+            {"date": "2026-12-01", "machine_category": "重機", "repair_staff": "田中", "customer_type": "own_lease", "repair_location_type": "on_site", "has_tokujiken": True},
+            {"date": "2026-12-02", "machine_category": "重機", "repair_staff": "田中", "customer_type": "client", "repair_location_type": "dispatch", "has_tokujiken": False},
+            {"date": "2026-12-03", "machine_category": "重機", "repair_staff": "佐藤", "customer_type": "client", "repair_location_type": "on_site", "has_tokujiken": True},
+            {"date": "2026-12-04", "machine_category": "小物", "repair_staff": "佐藤", "customer_type": "own_lease", "repair_location_type": "dispatch", "has_tokujiken": False},
+            {"date": "2026-12-05", "machine_category": "車両", "repair_staff": "鈴木", "customer_type": "client", "repair_location_type": "on_site", "has_tokujiken": False},
         ]
 
-    async def run_analytics(self, records, start_date=None, end_date=None):
+    async def run_analytics(
+        self,
+        records,
+        start_date=None,
+        end_date=None,
+        **filters,
+    ):
         mock_docs = []
         for record in records:
             doc = MagicMock()
@@ -42,6 +48,7 @@ class TestAnalytics(unittest.IsolatedAsyncioTestCase):
             return await firestore_service.get_machine_category_staff_analytics(
                 start_date=start_date,
                 end_date=end_date,
+                **filters,
             )
         finally:
             firestore_service.db = original_db
@@ -86,6 +93,73 @@ class TestAnalytics(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["重機"]["total"], sum(
             item["count"] for item in result["重機"]["staff"]
         ))
+
+
+    async def test_machine_category_filter(self):
+        result = await self.run_analytics(
+            self.docs,
+            machine_category="重機",
+        )
+
+        self.assertEqual(result["重機"]["total"], 3)
+        self.assertEqual(result["小物"]["total"], 0)
+        self.assertEqual(result["車両"]["total"], 0)
+
+    async def test_repair_staff_filter(self):
+        result = await self.run_analytics(
+            self.docs,
+            repair_staff="田中",
+        )
+
+        self.assertEqual(result["重機"]["total"], 2)
+        self.assertEqual(result["小物"]["total"], 0)
+        self.assertEqual(result["車両"]["total"], 0)
+
+
+    async def test_customer_type_filter(self):
+        result = await self.run_analytics(
+            self.docs,
+            customer_type="own_lease",
+        )
+
+        self.assertEqual(result["重機"]["total"], 1)
+        self.assertEqual(result["小物"]["total"], 1)
+        self.assertEqual(result["車両"]["total"], 0)
+
+    async def test_repair_location_type_filter(self):
+        result = await self.run_analytics(
+            self.docs,
+            repair_location_type="dispatch",
+        )
+
+        self.assertEqual(result["重機"]["total"], 1)
+        self.assertEqual(result["小物"]["total"], 1)
+        self.assertEqual(result["車両"]["total"], 0)
+
+    async def test_tokujiken_filter(self):
+        result = await self.run_analytics(
+            self.docs,
+            has_tokujiken=True,
+        )
+
+        self.assertEqual(result["重機"]["total"], 2)
+        self.assertEqual(result["小物"]["total"], 0)
+        self.assertEqual(result["車両"]["total"], 0)
+
+
+    async def test_multiple_filters_combined(self):
+        result = await self.run_analytics(
+            self.docs,
+            machine_category="重機",
+            customer_type="client",
+            repair_location_type="on_site",
+            has_tokujiken=True,
+        )
+
+        self.assertEqual(result["重機"]["total"], 1)
+        self.assertEqual(result["重機"]["staff"][0]["name"], "佐藤")
+        self.assertEqual(result["小物"]["total"], 0)
+        self.assertEqual(result["車両"]["total"], 0)
 
 
 if __name__ == "__main__":

@@ -351,8 +351,13 @@ class FirestoreService:
         self,
         start_date: str | None = None,
         end_date: str | None = None,
+        machine_category: str | None = None,
+        repair_staff: str | None = None,
+        customer_type: str | None = None,
+        repair_location_type: str | None = None,
+        has_tokujiken: bool | None = None,
     ) -> dict:
-        """完了済みデータを機械分類・作業者別に集計する。"""
+        """完了済みデータを条件で絞り込み、機械分類・作業者別に集計する。"""
         categories = ["重機", "小物", "車両"]
         grouped = {category: {} for category in categories}
 
@@ -377,6 +382,18 @@ class FirestoreService:
 
             category = str(extracted.get("machine_category") or "").strip()
             staff = str(extracted.get("repair_staff") or "").strip()
+
+            if machine_category and category != machine_category:
+                continue
+            if repair_staff and staff != repair_staff:
+                continue
+            if customer_type and extracted.get("customer_type") != customer_type:
+                continue
+            if repair_location_type and extracted.get("repair_location_type") != repair_location_type:
+                continue
+            if has_tokujiken is not None and extracted.get("has_tokujiken") is not has_tokujiken:
+                continue
+
             if category not in grouped or not staff:
                 continue
 
@@ -402,6 +419,7 @@ class FirestoreService:
             }
 
         return result
+
 
 
 firestore_service = FirestoreService()

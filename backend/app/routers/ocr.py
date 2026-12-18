@@ -1,4 +1,5 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException, Query, status, Depends, Header
+from app.services.master_data import get_staff_names
 from app.task_auth import verify_cloud_task
 from app.services.gemini_service import gemini_service
 from app.services.firestore_service import firestore_service
@@ -343,13 +344,34 @@ async def search_documents(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.get("/staff")
+async def get_staff_list(
+    current_user: dict = Depends(require_totp_user),
+):
+    """担当者マスターから担当者一覧を取得する。"""
+    try:
+        staff_names = sorted(get_staff_names())
+        return {"staff": staff_names}
+    except Exception:
+        logging.exception("担当者一覧の取得に失敗しました")
+        raise HTTPException(
+            status_code=500,
+            detail="担当者一覧の取得に失敗しました",
+        )
+
+
 @router.get("/analytics")
 async def get_analytics(
     start_date: Optional[str] = Query(None, description="開始日 (YYYY-MM-DD)"),
     end_date: Optional[str] = Query(None, description="終了日 (YYYY-MM-DD)"),
+    machine_category: Optional[str] = Query(None, description="機械分類"),
+    repair_staff: Optional[str] = Query(None, description="担当者"),
+    customer_type: Optional[str] = Query(None, description="顧客区分"),
+    repair_location_type: Optional[str] = Query(None, description="修理場所"),
+    has_tokujiken: Optional[bool] = Query(None, description="特自検の有無"),
     current_user: dict = Depends(require_totp_user),
 ):
-    """機械分類ごとの作業者別集計を取得する。"""
+    """条件を指定して機械分類ごとの作業者別集計を取得する。"""
     try:
         for label, value in [("開始日", start_date), ("終了日", end_date)]:
             if value:
@@ -367,15 +389,32 @@ async def get_analytics(
                 detail="開始日は終了日以前の日付を指定してください",
             )
 
+        if machine_category and machine_category not in ["重機", "小物", "車両"]:
+            raise HTTPException(status_code=400, detail="機械分類の指定が正しくありません")
+
+        if customer_type and customer_type not in ["own_lease", "client"]:
+            raise HTTPException(status_code=400, detail="顧客区分の指定が正しくありません")
+
+        if repair_location_type and repair_location_type not in ["on_site", "dispatch"]:
+            raise HTTPException(status_code=400, detail="修理場所の指定が正しくありません")
+
+        if repair_staff is not None:
+            repair_staff = repair_staff.strip() or None
+
         results = await firestore_service.get_machine_category_staff_analytics(
             start_date=start_date,
             end_date=end_date,
+            machine_category=machine_category,
+            repair_staff=repair_staff,
+            customer_type=customer_type,
+            repair_location_type=repair_location_type,
+            has_tokujiken=has_tokujiken,
         )
         return {"results": results}
 
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         logging.exception("分析データの取得に失敗しました")
         raise HTTPException(status_code=500, detail="分析データの取得に失敗しました")
 
