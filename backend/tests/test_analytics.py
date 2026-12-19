@@ -105,6 +105,32 @@ class TestAnalytics(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["小物"]["total"], 0)
         self.assertEqual(result["車両"]["total"], 0)
 
+    async def test_machine_name_partial_match(self):
+        records = [
+            {"date": "2026-12-01", "machine_category": "重機", "repair_staff": "田中", "machine_name": "RX306"},
+            {"date": "2026-12-02", "machine_category": "重機", "repair_staff": "田中", "machine_name": "RX306-2"},
+            {"date": "2026-12-03", "machine_category": "重機", "repair_staff": "佐藤", "machine_name": "RX203"},
+            {"date": "2026-12-04", "machine_category": "車両", "repair_staff": "鈴木", "machine_name": "トラック"},
+        ]
+
+        result = await self.run_analytics(records, machine_name="RX306")
+
+        self.assertEqual(result["重機"]["total"], 2)
+        self.assertEqual(result["小物"]["total"], 0)
+        self.assertEqual(result["車両"]["total"], 0)
+
+    async def test_machine_name_filter_is_case_insensitive(self):
+        records = [
+            {"date": "2026-12-01", "machine_category": "重機", "repair_staff": "田中", "machine_name": "RX306"},
+            {"date": "2026-12-02", "machine_category": "重機", "repair_staff": "佐藤", "machine_name": "RX203"},
+        ]
+
+        result = await self.run_analytics(records, machine_name="rx306")
+
+        self.assertEqual(result["重機"]["total"], 1)
+        self.assertEqual(result["小物"]["total"], 0)
+        self.assertEqual(result["車両"]["total"], 0)
+
     async def test_repair_staff_filter(self):
         result = await self.run_analytics(
             self.docs,

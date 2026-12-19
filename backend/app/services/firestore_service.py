@@ -352,6 +352,7 @@ class FirestoreService:
         start_date: str | None = None,
         end_date: str | None = None,
         machine_category: str | None = None,
+        machine_name: str | None = None,
         repair_staff: str | None = None,
         customer_type: str | None = None,
         repair_location_type: str | None = None,
@@ -397,9 +398,12 @@ class FirestoreService:
                 continue
 
             category = str(extracted.get("machine_category") or "").strip()
+            machine_name_value = str(extracted.get("machine_name") or "").strip()
             staff = str(extracted.get("repair_staff") or "").strip()
 
             if machine_category and category != machine_category:
+                continue
+            if machine_name and machine_name.lower() not in machine_name_value.lower():
                 continue
             if repair_staff and staff != repair_staff:
                 continue

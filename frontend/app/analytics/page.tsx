@@ -91,6 +91,7 @@ export default function AnalyticsPage() {
 
   // 分析の絞り込み条件
   const [machineCategory, setMachineCategory] = useState('');
+  const [machineName, setMachineName] = useState('');
   const [repairStaff, setRepairStaff] = useState('');
   const [customerType, setCustomerType] = useState('');
   const [repairLocationType, setRepairLocationType] = useState('');
@@ -142,6 +143,7 @@ export default function AnalyticsPage() {
     requestedStartDate: string,
     requestedEndDate: string,
     requestedMachineCategory = '',
+    requestedMachineName = '',
     requestedRepairStaff = '',
     requestedCustomerType = '',
     requestedRepairLocationType = '',
@@ -164,6 +166,7 @@ export default function AnalyticsPage() {
       if (requestedStartDate) params.set('start_date', requestedStartDate);
       if (requestedEndDate) params.set('end_date', requestedEndDate);
       if (requestedMachineCategory) params.set('machine_category', requestedMachineCategory);
+      if (requestedMachineName) params.set('machine_name', requestedMachineName);
       if (requestedRepairStaff) params.set('repair_staff', requestedRepairStaff);
       if (requestedCustomerType) params.set('customer_type', requestedCustomerType);
       if (requestedRepairLocationType) params.set('repair_location_type', requestedRepairLocationType);
@@ -269,6 +272,17 @@ export default function AnalyticsPage() {
             </label>
 
             <label className="flex flex-col gap-1 text-sm text-slate-600">
+              機械名（部分一致）
+              <input
+                type="text"
+                value={machineName}
+                onChange={(e) => setMachineName(e.target.value)}
+                placeholder="例：RX306"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1 text-sm text-slate-600">
               担当者
               <select
                 value={repairStaff}
@@ -348,6 +362,7 @@ export default function AnalyticsPage() {
                 startDate,
                 endDate,
                 machineCategory,
+                machineName,
                 repairStaff,
                 customerType,
                 repairLocationType,
@@ -364,11 +379,12 @@ export default function AnalyticsPage() {
                 setStartDate('');
                 setEndDate('');
                 setMachineCategory('');
+                setMachineName('');
                 setRepairStaff('');
                 setCustomerType('');
                 setRepairLocationType('');
                 setHasTokujiken('');
-                fetchAnalytics('', '', '', '', '', '', '');
+                fetchAnalytics('', '', '', '', '', '', '', '');
               }}
               disabled={loading}
               className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm text-slate-700 hover:bg-slate-100 disabled:opacity-50"

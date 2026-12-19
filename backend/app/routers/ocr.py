@@ -365,6 +365,7 @@ async def get_analytics(
     start_date: Optional[str] = Query(None, description="開始日 (YYYY-MM-DD)"),
     end_date: Optional[str] = Query(None, description="終了日 (YYYY-MM-DD)"),
     machine_category: Optional[str] = Query(None, description="機械分類"),
+    machine_name: Optional[str] = Query(None, description="機械名（部分一致）"),
     repair_staff: Optional[str] = Query(None, description="担当者"),
     customer_type: Optional[str] = Query(None, description="顧客区分"),
     repair_location_type: Optional[str] = Query(None, description="修理場所"),
@@ -398,6 +399,9 @@ async def get_analytics(
         if repair_location_type and repair_location_type not in ["on_site", "dispatch"]:
             raise HTTPException(status_code=400, detail="修理場所の指定が正しくありません")
 
+        if machine_name is not None:
+            machine_name = machine_name.strip() or None
+
         if repair_staff is not None:
             repair_staff = repair_staff.strip() or None
 
@@ -405,6 +409,7 @@ async def get_analytics(
             start_date=start_date,
             end_date=end_date,
             machine_category=machine_category,
+            machine_name=machine_name,
             repair_staff=repair_staff,
             customer_type=customer_type,
             repair_location_type=repair_location_type,
