@@ -195,12 +195,6 @@ export default function AnalyticsPage() {
     }
   }, [user, mfaVerified]);
 
-  useEffect(() => {
-    if (!authLoading && user && mfaVerified) {
-      fetchAnalytics('', '');
-    }
-  }, [authLoading, user, mfaVerified, fetchAnalytics]);
-
   if (authLoading || !user || !mfaVerified) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
@@ -328,6 +322,26 @@ export default function AnalyticsPage() {
             </label>
           </div>
 
+          <div className="mt-6 border-t border-slate-200 pt-5">
+            <label className="flex max-w-sm flex-col gap-2 text-sm font-medium text-slate-700">
+              表示項目
+              <select
+                value={displayField}
+                onChange={(e) => setDisplayField(e.target.value as BreakdownField)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800"
+              >
+                {breakdownOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="mt-2 text-xs text-slate-500">
+              上記の絞り込み条件に一致した報告書を、選択した項目ごとに集計します。
+            </p>
+          </div>
+
           <div className="mt-5 flex flex-wrap gap-3">
             <button
               onClick={() => fetchAnalytics(
@@ -368,25 +382,6 @@ export default function AnalyticsPage() {
             すべて未指定の場合は全期間・全件を集計します。
           </p>
 
-          <div className="mt-6 border-t border-slate-200 pt-5">
-            <label className="flex max-w-sm flex-col gap-2 text-sm font-medium text-slate-700">
-              表示項目
-              <select
-                value={displayField}
-                onChange={(e) => setDisplayField(e.target.value as BreakdownField)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800"
-              >
-                {breakdownOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="mt-2 text-xs text-slate-500">
-              上記の絞り込み条件に一致した報告書を、選択した項目ごとに集計します。
-            </p>
-          </div>
         </section>
 
         {error && (
@@ -399,7 +394,7 @@ export default function AnalyticsPage() {
           <div className="rounded-xl border bg-white p-8 text-center text-slate-500">
             分析データを取得しています...
           </div>
-        ) : (
+        ) : hasLoaded ? (
           <div className="grid grid-cols-1 gap-6">
             <section className="rounded-xl border bg-white p-5 shadow-sm">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -482,7 +477,7 @@ export default function AnalyticsPage() {
 
 
           </div>
-        )}
+        ) : null}
       </main>
     </div>
   );
