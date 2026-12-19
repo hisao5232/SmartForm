@@ -24,11 +24,36 @@ interface CategoryData {
   staff: StaffData[];
 }
 
+type BreakdownField =
+  | 'customer'
+  | 'machine_name'
+  | 'repair_staff'
+  | 'repair_location_type';
+
+interface BreakdownItem {
+  name: string;
+  count: number;
+  percentage: number;
+}
+
+interface BreakdownData {
+  total: number;
+  items: BreakdownItem[];
+}
+
 interface AnalyticsResults {
   重機: CategoryData;
   小物: CategoryData;
   車両: CategoryData;
+  breakdown: Record<BreakdownField, BreakdownData>;
 }
+
+const breakdownOptions: { value: BreakdownField; label: string }[] = [
+  { value: 'customer', label: '得意先名' },
+  { value: 'machine_name', label: '機械名' },
+  { value: 'repair_staff', label: '修理担当者名' },
+  { value: 'repair_location_type', label: '通常修理／出張修理' },
+];
 
 const categories = ['重機', '小物', '車両'] as const;
 type Category = (typeof categories)[number];
@@ -39,10 +64,18 @@ const categoryColors: Record<Category, string[]> = {
   車両: ['#0f766e', '#4f46e5', '#ca8a04', '#be123c', '#0284c7', '#6b7280'],
 };
 
+const emptyBreakdown: BreakdownData = { total: 0, items: [] };
+
 const emptyResults: AnalyticsResults = {
   重機: { total: 0, staff: [] },
   小物: { total: 0, staff: [] },
   車両: { total: 0, staff: [] },
+  breakdown: {
+    customer: { ...emptyBreakdown },
+    machine_name: { ...emptyBreakdown },
+    repair_staff: { ...emptyBreakdown },
+    repair_location_type: { ...emptyBreakdown },
+  },
 };
 
 const API_BASE_URL =
@@ -65,6 +98,7 @@ export default function AnalyticsPage() {
   const [staffList, setStaffList] = useState<string[]>([]);
 
   const [results, setResults] = useState<AnalyticsResults>(emptyResults);
+  const [displayField, setDisplayField] = useState<BreakdownField>('customer');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -333,6 +367,26 @@ export default function AnalyticsPage() {
             期間・絞り込み条件を指定して「この条件で集計する」を押してください。
             すべて未指定の場合は全期間・全件を集計します。
           </p>
+
+          <div className="mt-6 border-t border-slate-200 pt-5">
+            <label className="flex max-w-sm flex-col gap-2 text-sm font-medium text-slate-700">
+              表示項目
+              <select
+                value={displayField}
+                onChange={(e) => setDisplayField(e.target.value as BreakdownField)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800"
+              >
+                {breakdownOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="mt-2 text-xs text-slate-500">
+              上記の絞り込み条件に一致した報告書を、選択した項目ごとに集計します。
+            </p>
+          </div>
         </section>
 
         {error && (
@@ -347,6 +401,85 @@ export default function AnalyticsPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-6">
+            <section className="rounded-xl border bg-white p-5 shadow-sm">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-lg font-semibold text-slate-800">
+                  {breakdownOptions.find((option) => option.value === displayField)?.label}別集計
+                </h3>
+                <p className="text-sm text-slate-600">
+                  合計{' '}
+                  <span className="text-xl font-bold text-slate-800">
+                    {results.breakdown[displayField].total.toLocaleString('ja-JP')}
+                  </span>{' '}
+                  件
+                </p>
+              </div>
+
+              {results.breakdown[displayField].items.length === 0 ? (
+                <div className="rounded-lg bg-slate-50 p-8 text-center text-sm text-slate-500">
+                  データがありません。
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-2">
+                  <div className="h-72 min-w-0">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={results.breakdown[displayField].items}
+                          dataKey="count"
+                          nameKey="name"
+                          cx="50%"
+                          cy="50%"
+                          outerRadius={95}
+                          label={({ name, percent }) =>
+                            `${name} ${(Number(percent ?? 0) * 100).toFixed(1)}%`
+                          }
+                        >
+                          {results.breakdown[displayField].items.map((item, index) => (
+                            <Cell
+                              key={`${item.name}-${index}`}
+                              fill={['#2563eb', '#0d9488', '#7c3aed', '#ea580c', '#64748b', '#db2777'][index % 6]}
+                            />
+                          ))}
+                        </Pie>
+                        <Tooltip
+                          formatter={(value) => [`${value} 件`, '報告書数']}
+                        />
+                        <Legend />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-slate-100 text-slate-700">
+                        <tr>
+                          <th className="px-3 py-3">項目</th>
+                          <th className="px-3 py-3 text-right">件数</th>
+                          <th className="px-3 py-3 text-right">構成比</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {results.breakdown[displayField].items.map((item) => (
+                          <tr key={item.name} className="hover:bg-slate-50">
+                            <td className="px-3 py-3 font-medium text-slate-800">
+                              {item.name}
+                            </td>
+                            <td className="px-3 py-3 text-right text-slate-700">
+                              {item.count.toLocaleString('ja-JP')} 件
+                            </td>
+                            <td className="px-3 py-3 text-right text-slate-700">
+                              {item.percentage.toFixed(1)}%
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </section>
+
             {categories.map((category) => {
               const categoryData = results[category];
               const colors = categoryColors[category];

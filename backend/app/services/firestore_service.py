@@ -357,9 +357,25 @@ class FirestoreService:
         repair_location_type: str | None = None,
         has_tokujiken: bool | None = None,
     ) -> dict:
-        """完了済みデータを条件で絞り込み、機械分類・作業者別に集計する。"""
+        """完了済みデータを条件で絞り込み、機械分類・作業者別と表示項目別に集計する。"""
         categories = ["重機", "小物", "車両"]
         grouped = {category: {} for category in categories}
+
+        breakdown_fields = [
+            "customer",
+            "machine_name",
+            "repair_staff",
+            "repair_location_type",
+        ]
+        breakdown_grouped = {field: {} for field in breakdown_fields}
+
+        lease_customers = {
+            "厚木リース機",
+            "相模原リース機",
+            "大和リース機",
+            "町田リース機",
+            "双葉リース機",
+        }
 
         query = self.db.collection("transcriptions").where(
             filter=firestore.FieldFilter("status", "==", "completed")
@@ -394,10 +410,41 @@ class FirestoreService:
             if has_tokujiken is not None and extracted.get("has_tokujiken") is not has_tokujiken:
                 continue
 
-            if category not in grouped or not staff:
-                continue
+            # 既存の機械分類・作業者別集計
+            if category in grouped and staff:
+                grouped[category][staff] = grouped[category].get(staff, 0) + 1
 
-            grouped[category][staff] = grouped[category].get(staff, 0) + 1
+            # 得意先名：先方機はまとめ、自社リース機は拠点別
+            if extracted.get("customer_type") == "client":
+                customer_value = "先方機"
+            elif extracted.get("customer_type") == "own_lease":
+                customer = str(extracted.get("customer") or "").strip()
+                customer_value = customer if customer in lease_customers else "未設定"
+            else:
+                customer_value = "未設定"
+
+            machine_value = str(extracted.get("machine_name") or "").strip() or "未設定"
+            staff_value = staff or "未設定"
+
+            location = extracted.get("repair_location_type")
+            if location == "on_site":
+                location_value = "通常修理"
+            elif location == "dispatch":
+                location_value = "出張修理"
+            else:
+                location_value = "未設定"
+
+            values = {
+                "customer": customer_value,
+                "machine_name": machine_value,
+                "repair_staff": staff_value,
+                "repair_location_type": location_value,
+            }
+
+            for field, value in values.items():
+                breakdown_grouped[field][value] = (
+                    breakdown_grouped[field].get(value, 0) + 1
+                )
 
         result = {}
         for category in categories:
@@ -418,6 +465,25 @@ class FirestoreService:
                 ],
             }
 
+        breakdown = {}
+        for field, counts in breakdown_grouped.items():
+            total = sum(counts.values())
+            breakdown[field] = {
+                "total": total,
+                "items": [
+                    {
+                        "name": name,
+                        "count": count,
+                        "percentage": round(count / total * 100, 1) if total else 0,
+                    }
+                    for name, count in sorted(
+                        counts.items(),
+                        key=lambda item: (-item[1], item[0]),
+                    )
+                ],
+            }
+
+        result["breakdown"] = breakdown
         return result
 
 

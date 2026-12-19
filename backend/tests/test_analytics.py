@@ -162,5 +162,89 @@ class TestAnalytics(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["車両"]["total"], 0)
 
 
+    async def test_display_item_breakdown(self):
+        records = [
+            {
+                "date": "2026-12-01",
+                "machine_category": "重機",
+                "repair_staff": "田中",
+                "customer_type": "own_lease",
+                "customer": "厚木リース機",
+                "machine_name": "RX306",
+                "repair_location_type": "on_site",
+            },
+            {
+                "date": "2026-12-02",
+                "machine_category": "重機",
+                "repair_staff": "田中",
+                "customer_type": "client",
+                "customer": "株式会社A",
+                "machine_name": "RX203",
+                "repair_location_type": "dispatch",
+            },
+            {
+                "date": "2026-12-03",
+                "machine_category": "小物",
+                "repair_staff": "佐藤",
+                "customer_type": "own_lease",
+                "customer": "相模原リース機",
+                "machine_name": "RX306",
+                "repair_location_type": "on_site",
+            },
+            {
+                "date": "2026-12-04",
+                "machine_category": "車両",
+                "customer_type": "client",
+                "customer": "株式会社B",
+                "machine_name": "トラック",
+            },
+        ]
+
+        result = await self.run_analytics(records)
+        breakdown = result["breakdown"]
+
+        customer_counts = {
+            item["name"]: item["count"]
+            for item in breakdown["customer"]["items"]
+        }
+        self.assertEqual(customer_counts, {
+            "先方機": 2,
+            "厚木リース機": 1,
+            "相模原リース機": 1,
+        })
+
+        machine_counts = {
+            item["name"]: item["count"]
+            for item in breakdown["machine_name"]["items"]
+        }
+        self.assertEqual(machine_counts, {
+            "RX306": 2,
+            "RX203": 1,
+            "トラック": 1,
+        })
+
+        staff_counts = {
+            item["name"]: item["count"]
+            for item in breakdown["repair_staff"]["items"]
+        }
+        self.assertEqual(staff_counts, {
+            "田中": 2,
+            "佐藤": 1,
+            "未設定": 1,
+        })
+
+        location_counts = {
+            item["name"]: item["count"]
+            for item in breakdown["repair_location_type"]["items"]
+        }
+        self.assertEqual(location_counts, {
+            "通常修理": 2,
+            "出張修理": 1,
+            "未設定": 1,
+        })
+
+        self.assertEqual(breakdown["customer"]["total"], 4)
+
+
 if __name__ == "__main__":
     unittest.main()
