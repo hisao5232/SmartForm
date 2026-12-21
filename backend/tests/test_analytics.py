@@ -272,5 +272,91 @@ class TestAnalytics(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(breakdown["customer"]["total"], 4)
 
 
+    async def test_breakdown_percentages(self):
+        records = [
+            {
+                "date": "2026-12-01",
+                "machine_category": "重機",
+                "repair_staff": "田中",
+                "customer_type": "client",
+                "machine_name": "RX306",
+                "repair_location_type": "on_site",
+            },
+            {
+                "date": "2026-12-02",
+                "machine_category": "重機",
+                "repair_staff": "佐藤",
+                "customer_type": "client",
+                "machine_name": "RX306",
+                "repair_location_type": "dispatch",
+            },
+            {
+                "date": "2026-12-03",
+                "machine_category": "重機",
+                "repair_staff": "田中",
+                "customer_type": "own_lease",
+                "customer": "厚木リース機",
+                "machine_name": "RX203",
+                "repair_location_type": "on_site",
+            },
+            {
+                "date": "2026-12-04",
+                "machine_category": "重機",
+                "repair_staff": "佐藤",
+                "customer_type": "own_lease",
+                "customer": "相模原リース機",
+                "machine_name": "RX203",
+                "repair_location_type": "dispatch",
+            },
+        ]
+
+        result = await self.run_analytics(records)
+        breakdown = result["breakdown"]
+
+        for field in [
+            "customer",
+            "machine_name",
+            "repair_staff",
+            "repair_location_type",
+        ]:
+            percentages = [
+                item["percentage"]
+                for item in breakdown[field]["items"]
+            ]
+            self.assertAlmostEqual(sum(percentages), 100.0)
+
+    async def test_unknown_lease_customer_is_unset(self):
+        records = [
+            {
+                "date": "2026-12-01",
+                "machine_category": "重機",
+                "repair_staff": "田中",
+                "customer_type": "own_lease",
+                "customer": "未登録リース拠点",
+            },
+        ]
+
+        result = await self.run_analytics(records)
+        items = result["breakdown"]["customer"]["items"]
+
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["name"], "未設定")
+        self.assertEqual(items[0]["count"], 1)
+        self.assertEqual(items[0]["percentage"], 100.0)
+
+    async def test_breakdown_respects_machine_category_filter(self):
+        result = await self.run_analytics(
+            self.docs,
+            machine_category="重機",
+        )
+
+        breakdown = result["breakdown"]
+
+        self.assertEqual(breakdown["customer"]["total"], 3)
+        self.assertEqual(breakdown["machine_name"]["total"], 3)
+        self.assertEqual(breakdown["repair_staff"]["total"], 3)
+        self.assertEqual(breakdown["repair_location_type"]["total"], 3)
+
+
 if __name__ == "__main__":
     unittest.main()
