@@ -4,6 +4,14 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/AuthProvider';
 import Header from '@/app/components/Header';
+import {
+  PieChart,
+  Pie,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  Legend,
+} from 'recharts';
 
 type AggregationType = 'staff' | 'supplier';
 
@@ -11,7 +19,15 @@ interface AnalyticsResult {
   aggregation_type: AggregationType;
   report_count: number;
   work_time_minutes?: number;
+  own_lease_work_time_minutes?: number;
+  client_work_time_minutes?: number;
   travel_time_minutes?: number;
+  indirect_travel_report_count?: number;
+  machine_category_breakdown?: {
+    重機: number;
+    小物: number;
+    車両: number;
+  };
   total_time_minutes?: number;
   part_row_count?: number;
   amount_total?: number;
@@ -354,8 +370,12 @@ export default function DetailedAnalyticsPage() {
           {/* 集計種別ごとの条件 */}
           <div className="mt-5 border-t border-slate-200 pt-5">
             {aggregationType === 'staff' ? (
-              <label className="flex max-w-md flex-col gap-1 text-sm text-slate-600">
-                作業者名
+              <div>
+                <h3 className="mb-3 text-sm font-semibold text-slate-700">
+                  表示項目
+                </h3>
+                <label className="flex max-w-md flex-col gap-1 text-sm text-slate-600">
+                  作業者名
                 <select
                   value={repairStaff}
                   onChange={(e) => setRepairStaff(e.target.value)}
@@ -368,7 +388,8 @@ export default function DetailedAnalyticsPage() {
                     </option>
                   ))}
                 </select>
-              </label>
+                </label>
+              </div>
             ) : (
               <label className="flex max-w-md flex-col gap-1 text-sm text-slate-600">
                 仕入先名（部分一致）
@@ -419,18 +440,27 @@ export default function DetailedAnalyticsPage() {
             </h3>
 
             {result.aggregation_type === 'staff' ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <ResultCard
                   label="報告書件数"
                   value={`${result.report_count} 件`}
                 />
                 <ResultCard
-                  label="作業者時間"
-                  value={formatTime(result.work_time_minutes || 0)}
+                  label="自社リース機の作業時間"
+                  value={formatTime(result.own_lease_work_time_minutes || 0)}
+                />
+                <ResultCard
+                  label="先方リース機の作業時間"
+                  value={formatTime(result.client_work_time_minutes || 0)}
                 />
                 <ResultCard
                   label="間接出張時間"
                   value={formatTime(result.travel_time_minutes || 0)}
+                />
+                <ResultCard
+                  label="間接出張費あり報告書件数"
+                  value={`${result.indirect_travel_report_count || 0} 件`}
                 />
                 <ResultCard
                   label="合計時間"
@@ -438,6 +468,68 @@ export default function DetailedAnalyticsPage() {
                   highlight
                 />
               </div>
+
+              {/* 機械分類別の報告書件数 */}
+              {(() => {
+                const categoryData = [
+                  { name: '重機', value: result.machine_category_breakdown?.['重機'] ?? 0 },
+                  { name: '小物', value: result.machine_category_breakdown?.['小物'] ?? 0 },
+                  { name: '車両', value: result.machine_category_breakdown?.['車両'] ?? 0 },
+                ];
+                const categoryTotal = categoryData.reduce(
+                  (sum, item) => sum + item.value,
+                  0
+                );
+
+                return (
+                  <div className="mt-8 border-t border-slate-200 pt-6">
+                    <h4 className="mb-2 font-semibold text-slate-800">
+                      機械分類別の報告書件数
+                    </h4>
+                    <p className="mb-4 text-sm text-slate-500">
+                      重機・小物・車両の報告書件数と構成比
+                    </p>
+
+                    {categoryTotal > 0 ? (
+                      <div className="h-80 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <PieChart>
+                            <Pie
+                              data={categoryData}
+                              dataKey="value"
+                              nameKey="name"
+                              cx="50%"
+                              cy="50%"
+                              outerRadius={105}
+                              label={({ name, percent }) =>
+                                `${name} ${((percent ?? 0) * 100).toFixed(1)}%`
+                              }
+                            >
+                              {categoryData.map((entry, index) => (
+                                <Cell
+                                  key={entry.name}
+                                  fill={['#2563eb', '#0d9488', '#f59e0b'][index]}
+                                />
+                              ))}
+                            </Pie>
+                            <Tooltip formatter={(value) => [`${value} 件`, '報告書件数']} />
+                            <Legend />
+                          </PieChart>
+                        </ResponsiveContainer>
+                      </div>
+                    ) : (
+                      <p className="rounded-lg bg-slate-50 p-6 text-center text-sm text-slate-500">
+                        該当する機械分類のデータはありません。
+                      </p>
+                    )}
+
+                    <p className="mt-2 text-xs text-slate-400">
+                      ※ 分類が重機・小物・車両の報告書を対象としています。
+                    </p>
+                  </div>
+                );
+              })()}
+              </>
             ) : (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-2">
                 <ResultCard

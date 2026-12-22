@@ -523,7 +523,15 @@ class FirestoreService:
 
         report_count = 0
         work_time_minutes = 0
+        own_lease_work_time_minutes = 0
+        client_work_time_minutes = 0
         travel_time_minutes = 0
+        indirect_travel_report_count = 0
+        machine_category_counts = {
+            "重機": 0,
+            "小物": 0,
+            "車両": 0,
+        }
         part_row_count = 0
         amount_total = 0.0
         uncalculable_part_row_count = 0
@@ -574,12 +582,29 @@ class FirestoreService:
                     continue
 
                 report_count += 1
-                work_time_minutes += int(parse_number(
+
+                report_work_time = int(parse_number(
                     extracted.get("work_time_minutes")
                 ) or 0)
-                travel_time_minutes += int(parse_number(
+                report_travel_time = int(parse_number(
                     extracted.get("travel_time_minutes")
                 ) or 0)
+
+                work_time_minutes += report_work_time
+                travel_time_minutes += report_travel_time
+
+                customer_type = extracted.get("customer_type")
+                if customer_type == "own_lease":
+                    own_lease_work_time_minutes += report_work_time
+                elif customer_type == "client":
+                    client_work_time_minutes += report_work_time
+
+                if report_travel_time > 0:
+                    indirect_travel_report_count += 1
+
+                machine_category = extracted.get("machine_category")
+                if machine_category in machine_category_counts:
+                    machine_category_counts[machine_category] += 1
 
             elif aggregation_type == "supplier":
                 parts = extracted.get("parts_list") or []
@@ -616,7 +641,11 @@ class FirestoreService:
                 "aggregation_type": "staff",
                 "report_count": report_count,
                 "work_time_minutes": work_time_minutes,
+                "own_lease_work_time_minutes": own_lease_work_time_minutes,
+                "client_work_time_minutes": client_work_time_minutes,
                 "travel_time_minutes": travel_time_minutes,
+                "indirect_travel_report_count": indirect_travel_report_count,
+                "machine_category_breakdown": machine_category_counts,
                 "total_time_minutes": work_time_minutes + travel_time_minutes,
             }
 

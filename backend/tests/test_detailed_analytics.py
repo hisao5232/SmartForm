@@ -169,6 +169,68 @@ class TestDetailedAnalytics(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result["report_count"], 1)
 
+    async def test_staff_extended_analytics(self):
+        records = [
+            {
+                "date": "2026-12-01",
+                "repair_staff": "田中",
+                "customer_type": "own_lease",
+                "work_time_minutes": 120,
+                "travel_time_minutes": 30,
+                "machine_category": "重機",
+            },
+            {
+                "date": "2026-12-02",
+                "repair_staff": "田中",
+                "customer_type": "client",
+                "work_time_minutes": 90,
+                "travel_time_minutes": 15,
+                "machine_category": "重機",
+            },
+            {
+                "date": "2026-12-03",
+                "repair_staff": "田中",
+                "customer_type": "own_lease",
+                "work_time_minutes": 60,
+                "travel_time_minutes": 0,
+                "machine_category": "小物",
+            },
+            {
+                "date": "2026-12-04",
+                "repair_staff": "田中",
+                "customer_type": "client",
+                "work_time_minutes": 45,
+                "travel_time_minutes": None,
+                "machine_category": "車両",
+            },
+            {
+                "date": "2026-12-05",
+                "repair_staff": "佐藤",
+                "customer_type": "own_lease",
+                "work_time_minutes": 300,
+                "travel_time_minutes": 100,
+                "machine_category": "重機",
+            },
+        ]
+
+        result = await self.run_analytics(
+            records,
+            "staff",
+            repair_staff="田中",
+        )
+
+        self.assertEqual(result["report_count"], 4)
+        self.assertEqual(result["work_time_minutes"], 315)
+        self.assertEqual(result["own_lease_work_time_minutes"], 180)
+        self.assertEqual(result["client_work_time_minutes"], 135)
+        self.assertEqual(result["travel_time_minutes"], 45)
+        self.assertEqual(result["indirect_travel_report_count"], 2)
+        self.assertEqual(
+            result["machine_category_breakdown"],
+            {"重機": 2, "小物": 1, "車両": 1},
+        )
+        self.assertEqual(result["total_time_minutes"], 360)
+
     async def test_supplier_totals_and_report_count(self):
         records = [
             {
