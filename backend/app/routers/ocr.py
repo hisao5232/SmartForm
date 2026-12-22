@@ -295,8 +295,8 @@ async def get_documents(
 @router.get("/search")
 async def search_documents(
     date: Optional[str] = Query(None, description="日付ピンポイント (YYYY-MM-DD)"),
-    start_date: Optional[str] = Query(None, description="開始日 (YYYY-MM-DD)"),
-    end_date: Optional[str] = Query(None, description="終了日 (YYYY-MM-DD)"),
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
     customer: Optional[str] = Query(None, description="顧客名/納入先"),
     customer_type: Optional[str] = Query(None, description="得意先区分 (own_lease / client)"),  # ← 追加
     machine_name: Optional[str] = Query(None, description="機種/型式"),
@@ -362,10 +362,10 @@ async def get_staff_list(
 
 @router.get("/analytics")
 async def get_analytics(
-    start_date: Optional[str] = Query(None, description="開始日 (YYYY-MM-DD)"),
-    end_date: Optional[str] = Query(None, description="終了日 (YYYY-MM-DD)"),
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
     machine_category: Optional[str] = Query(None, description="機械分類"),
-    machine_name: Optional[str] = Query(None, description="機械名（部分一致）"),
+    machine_name: Optional[str] = None,
     repair_staff: Optional[str] = Query(None, description="担当者"),
     customer_type: Optional[str] = Query(None, description="顧客区分"),
     repair_location_type: Optional[str] = Query(None, description="修理場所"),
@@ -422,6 +422,102 @@ async def get_analytics(
     except Exception:
         logging.exception("分析データの取得に失敗しました")
         raise HTTPException(status_code=500, detail="分析データの取得に失敗しました")
+
+
+@router.get("/detailed-analytics")
+async def get_detailed_analytics(
+    aggregation_type: str = Query(..., description="集計種別: staff / supplier"),
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    customer: Optional[str] = None,
+    machine_name: Optional[str] = None,
+    management_no: Optional[str] = None,
+    site_filter: Optional[str] = None,
+    repair_staff: Optional[str] = None,
+    supplier: Optional[str] = None,
+    current_user: dict = Depends(require_totp_user),
+):
+    """作業者別または仕入先別の詳細集計を取得する。"""
+    try:
+        if aggregation_type not in ["staff", "supplier"]:
+            raise HTTPException(
+                status_code=400,
+                detail="集計種別は staff または supplier を指定してください",
+            )
+
+        for label, value in [("開始日", start_date), ("終了日", end_date)]:
+            if value:
+                try:
+                    datetime.strptime(value, "%Y-%m-%d")
+                except ValueError:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"{label}はYYYY-MM-DD形式で指定してください",
+                    )
+
+        if start_date and end_date and start_date > end_date:
+            raise HTTPException(
+                status_code=400,
+                detail="開始日は終了日以前の日付を指定してください",
+            )
+
+        allowed_customers = [
+            "厚木リース機",
+            "相模原リース機",
+            "大和リース機",
+            "町田リース機",
+            "双葉リース機",
+            "先方機",
+        ]
+        if customer and customer not in allowed_customers:
+            raise HTTPException(status_code=400, detail="得意先の指定が正しくありません")
+
+        allowed_sites = [
+            "大和", "町田", "厚木", "相模原", "工場", "第２", "出張修理"
+        ]
+        if site_filter and site_filter not in allowed_sites:
+            raise HTTPException(status_code=400, detail="現場名の指定が正しくありません")
+
+        machine_name = machine_name.strip() if machine_name else None
+        management_no = management_no.strip() if management_no else None
+        customer = customer.strip() if customer else None
+        site_filter = site_filter.strip() if site_filter else None
+        repair_staff = repair_staff.strip() if repair_staff else None
+        supplier = supplier.strip() if supplier else None
+
+        if aggregation_type == "staff" and not repair_staff:
+            raise HTTPException(
+                status_code=400,
+                detail="作業者名を指定してください",
+            )
+
+        if aggregation_type == "supplier" and not supplier:
+            raise HTTPException(
+                status_code=400,
+                detail="仕入先名を指定してください",
+            )
+
+        results = await firestore_service.get_detailed_analytics(
+            aggregation_type=aggregation_type,
+            start_date=start_date,
+            end_date=end_date,
+            customer=customer,
+            machine_name=machine_name,
+            management_no=management_no,
+            site_filter=site_filter,
+            repair_staff=repair_staff,
+            supplier=supplier,
+        )
+        return {"results": results}
+
+    except HTTPException:
+        raise
+    except Exception:
+        logging.exception("詳細集計データの取得に失敗しました")
+        raise HTTPException(
+            status_code=500,
+            detail="詳細集計データの取得に失敗しました",
+        )
 
 
 @router.put("/documents/{doc_id}")

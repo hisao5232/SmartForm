@@ -1,0 +1,496 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { useAuth } from '@/lib/AuthProvider';
+import Header from '@/app/components/Header';
+
+type AggregationType = 'staff' | 'supplier';
+
+interface AnalyticsResult {
+  aggregation_type: AggregationType;
+  report_count: number;
+  work_time_minutes?: number;
+  travel_time_minutes?: number;
+  total_time_minutes?: number;
+  part_row_count?: number;
+  amount_total?: number;
+  uncalculable_part_row_count?: number;
+}
+
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL ||
+  'https://smartform-backend-lvsgl2wxtq-an.a.run.app';
+
+const customers = [
+  '厚木リース機',
+  '相模原リース機',
+  '大和リース機',
+  '町田リース機',
+  '双葉リース機',
+  '先方機',
+];
+
+const sites = [
+  '大和',
+  '町田',
+  '厚木',
+  '相模原',
+  '工場',
+  '第２',
+  '出張修理',
+];
+
+function formatTime(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+
+  if (hours === 0) return `${remainingMinutes}分`;
+  if (remainingMinutes === 0) return `${hours}時間`;
+  return `${hours}時間${remainingMinutes}分`;
+}
+
+function formatAmount(amount: number): string {
+  return new Intl.NumberFormat('ja-JP', {
+    style: 'currency',
+    currency: 'JPY',
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
+export default function DetailedAnalyticsPage() {
+  const router = useRouter();
+  const { user, loading: authLoading, mfaVerified } = useAuth();
+
+  const [aggregationType, setAggregationType] =
+    useState<AggregationType>('staff');
+
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [customer, setCustomer] = useState('');
+  const [machineName, setMachineName] = useState('');
+  const [managementNo, setManagementNo] = useState('');
+  const [siteFilter, setSiteFilter] = useState('');
+  const [repairStaff, setRepairStaff] = useState('');
+  const [supplier, setSupplier] = useState('');
+
+  const [staffList, setStaffList] = useState<string[]>([]);
+  const [result, setResult] = useState<AnalyticsResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!authLoading && (!user || !mfaVerified)) {
+      router.replace('/login');
+    }
+  }, [user, authLoading, mfaVerified, router]);
+
+  // 担当者マスターを取得
+  useEffect(() => {
+    const fetchStaff = async () => {
+      if (!user || !mfaVerified) return;
+
+      try {
+        const idToken = await user.getIdToken();
+        const response = await fetch(
+          `${API_BASE_URL}/api/v1/ocr/staff`,
+          {
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+            },
+          }
+        );
+
+        if (!response.ok) {
+          throw new Error('担当者一覧の取得に失敗しました。');
+        }
+
+        const data = await response.json();
+        setStaffList(data.staff || []);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : '担当者一覧の取得に失敗しました。'
+        );
+      }
+    };
+
+    fetchStaff();
+  }, [user, mfaVerified]);
+
+  const handleAggregate = async () => {
+    if (!user || !mfaVerified) return;
+
+    if (startDate && endDate && startDate > endDate) {
+      setError('開始日は終了日以前の日付を指定してください。');
+      return;
+    }
+
+    if (aggregationType === 'staff' && !repairStaff) {
+      setError('作業者を選択してください。');
+      return;
+    }
+
+    if (aggregationType === 'supplier' && !supplier.trim()) {
+      setError('仕入先名を入力してください。');
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    setResult(null);
+
+    try {
+      const idToken = await user.getIdToken();
+      const params = new URLSearchParams();
+
+      params.set('aggregation_type', aggregationType);
+
+      if (startDate) params.set('start_date', startDate);
+      if (endDate) params.set('end_date', endDate);
+      if (customer) params.set('customer', customer);
+      if (machineName.trim()) {
+        params.set('machine_name', machineName.trim());
+      }
+      if (managementNo.trim()) {
+        params.set('management_no', managementNo.trim());
+      }
+      if (siteFilter) params.set('site_filter', siteFilter);
+
+      if (aggregationType === 'staff') {
+        params.set('repair_staff', repairStaff);
+      } else {
+        params.set('supplier', supplier.trim());
+      }
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/v1/ocr/detailed-analytics?${params.toString()}`,
+        {
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+          },
+        }
+      );
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(
+          data.detail || '詳細集計データの取得に失敗しました。'
+        );
+      }
+
+      const data = await response.json();
+      setResult(data.results);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : '集計中にエラーが発生しました。'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleReset = () => {
+    setStartDate('');
+    setEndDate('');
+    setCustomer('');
+    setMachineName('');
+    setManagementNo('');
+    setSiteFilter('');
+    setRepairStaff('');
+    setSupplier('');
+    setResult(null);
+    setError(null);
+  };
+
+  if (authLoading || !user || !mfaVerified) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <p className="text-slate-500">認証状態を確認中...</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50">
+      <Header />
+
+      <main className="mx-auto max-w-7xl p-4 sm:p-6">
+        <div className="mb-6">
+          <h2 className="text-xl font-semibold text-slate-800">
+            詳細集計
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            作業者別の作業時間、仕入先別の部品購入金額を集計できます。
+          </p>
+        </div>
+
+        {/* 集計モード */}
+        <section className="mb-6 rounded-xl border bg-white p-5 shadow-sm">
+          <h3 className="mb-4 font-semibold text-slate-800">
+            集計種別
+          </h3>
+
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setAggregationType('staff');
+                setResult(null);
+                setError(null);
+              }}
+              className={`rounded-lg border px-5 py-3 text-sm font-medium transition-colors ${
+                aggregationType === 'staff'
+                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                  : 'border-slate-300 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              作業者別集計
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setAggregationType('supplier');
+                setResult(null);
+                setError(null);
+              }}
+              className={`rounded-lg border px-5 py-3 text-sm font-medium transition-colors ${
+                aggregationType === 'supplier'
+                  ? 'border-blue-600 bg-blue-50 text-blue-700'
+                  : 'border-slate-300 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              仕入先別集計
+            </button>
+          </div>
+        </section>
+
+        {/* 共通絞り込み条件 */}
+        <section className="mb-6 rounded-xl border bg-white p-5 shadow-sm">
+          <h3 className="mb-4 font-semibold text-slate-800">
+            絞り込み条件
+          </h3>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="flex flex-col gap-1 text-sm text-slate-600">
+              得意先
+              <select
+                value={customer}
+                onChange={(e) => setCustomer(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800"
+              >
+                <option value="">すべて</option>
+                {customers.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1 text-sm text-slate-600">
+              機械名（部分一致）
+              <input
+                type="text"
+                value={machineName}
+                onChange={(e) => setMachineName(e.target.value)}
+                placeholder="機械名を入力"
+                className="rounded-lg border border-slate-300 px-3 py-2 text-slate-800"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1 text-sm text-slate-600">
+              管理番号（部分一致）
+              <input
+                type="text"
+                value={managementNo}
+                onChange={(e) => setManagementNo(e.target.value)}
+                placeholder="管理番号を入力"
+                className="rounded-lg border border-slate-300 px-3 py-2 text-slate-800"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1 text-sm text-slate-600">
+              現場名
+              <select
+                value={siteFilter}
+                onChange={(e) => setSiteFilter(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800"
+              >
+                <option value="">すべて</option>
+                {sites.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1 text-sm text-slate-600">
+              開始日
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-slate-800"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1 text-sm text-slate-600">
+              終了日
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-slate-800"
+              />
+            </label>
+          </div>
+
+          {/* 集計種別ごとの条件 */}
+          <div className="mt-5 border-t border-slate-200 pt-5">
+            {aggregationType === 'staff' ? (
+              <label className="flex max-w-md flex-col gap-1 text-sm text-slate-600">
+                作業者名
+                <select
+                  value={repairStaff}
+                  onChange={(e) => setRepairStaff(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800"
+                >
+                  <option value="">作業者を選択してください</option>
+                  {staffList.map((staff) => (
+                    <option key={staff} value={staff}>
+                      {staff}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label className="flex max-w-md flex-col gap-1 text-sm text-slate-600">
+                仕入先名（部分一致）
+                <input
+                  type="text"
+                  value={supplier}
+                  onChange={(e) => setSupplier(e.target.value)}
+                  placeholder="仕入先名を入力"
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-slate-800"
+                />
+              </label>
+            )}
+          </div>
+
+          <div className="mt-6 flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={handleAggregate}
+              disabled={loading}
+              className="rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {loading ? '集計中...' : '集計する'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleReset}
+              disabled={loading}
+              className="rounded-lg border border-slate-300 px-6 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              条件をリセット
+            </button>
+          </div>
+        </section>
+
+        {/* エラー表示 */}
+        {error && (
+          <div className="mb-6 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        {/* 集計結果 */}
+        {result && (
+          <section className="rounded-xl border bg-white p-5 shadow-sm">
+            <h3 className="mb-5 font-semibold text-slate-800">
+              集計結果
+            </h3>
+
+            {result.aggregation_type === 'staff' ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <ResultCard
+                  label="報告書件数"
+                  value={`${result.report_count} 件`}
+                />
+                <ResultCard
+                  label="作業者時間"
+                  value={formatTime(result.work_time_minutes || 0)}
+                />
+                <ResultCard
+                  label="間接出張時間"
+                  value={formatTime(result.travel_time_minutes || 0)}
+                />
+                <ResultCard
+                  label="合計時間"
+                  value={formatTime(result.total_time_minutes || 0)}
+                  highlight
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-2">
+                <ResultCard
+                  label="報告書件数"
+                  value={`${result.report_count} 件`}
+                />
+                <ResultCard
+                  label="該当部品行数"
+                  value={`${result.part_row_count || 0} 行`}
+                />
+                <ResultCard
+                  label="仕入金額合計"
+                  value={formatAmount(result.amount_total || 0)}
+                  highlight
+                />
+                <ResultCard
+                  label="金額計算できなかった部品行数"
+                  value={`${result.uncalculable_part_row_count || 0} 行`}
+                />
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function ResultCard({
+  label,
+  value,
+  highlight = false,
+}: {
+  label: string;
+  value: string;
+  highlight?: boolean;
+}) {
+  return (
+    <div
+      className={`rounded-xl border p-5 ${
+        highlight
+          ? 'border-blue-200 bg-blue-50'
+          : 'border-slate-200 bg-slate-50'
+      }`}
+    >
+      <p className="text-sm text-slate-500">{label}</p>
+      <p
+        className={`mt-2 text-2xl font-bold ${
+          highlight ? 'text-blue-700' : 'text-slate-800'
+        }`}
+      >
+        {value}
+      </p>
+    </div>
+  );
+}

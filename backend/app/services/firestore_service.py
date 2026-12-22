@@ -491,5 +491,143 @@ class FirestoreService:
         return result
 
 
+    async def get_detailed_analytics(
+        self,
+        aggregation_type: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        customer: str | None = None,
+        machine_name: str | None = None,
+        management_no: str | None = None,
+        site_filter: str | None = None,
+        repair_staff: str | None = None,
+        supplier: str | None = None,
+    ) -> dict:
+        """共通条件で絞り込み、作業者別または仕入先別に集計する。"""
+
+        def parse_number(value):
+            if value is None:
+                return None
+            text = str(value).replace(",", "").replace("¥", "").strip()
+            if not text:
+                return None
+            try:
+                return float(text)
+            except (TypeError, ValueError):
+                return None
+
+        query = self.db.collection("transcriptions").where(
+            filter=firestore.FieldFilter("status", "==", "completed")
+        )
+        docs = await query.get()
+
+        report_count = 0
+        work_time_minutes = 0
+        travel_time_minutes = 0
+        part_row_count = 0
+        amount_total = 0.0
+        uncalculable_part_row_count = 0
+
+        for doc in docs:
+            data = doc.to_dict() or {}
+            extracted = data.get("extracted_data") or {}
+            if not isinstance(extracted, dict):
+                continue
+
+            report_date = str(extracted.get("date") or "").strip()
+            if not report_date:
+                continue
+            if start_date and report_date < start_date:
+                continue
+            if end_date and report_date > end_date:
+                continue
+
+            # 得意先：リース拠点は完全一致、先方機は customer_type で判定
+            if customer:
+                if customer == "先方機":
+                    if extracted.get("customer_type") != "client":
+                        continue
+                elif str(extracted.get("customer") or "").strip() != customer:
+                    continue
+
+            # 機械名・管理番号：部分一致（大文字小文字を区別しない）
+            machine_value = str(extracted.get("machine_name") or "")
+            if machine_name and machine_name.casefold() not in machine_value.casefold():
+                continue
+
+            management_value = str(extracted.get("management_no") or "")
+            if management_no and management_no.casefold() not in management_value.casefold():
+                continue
+
+            # 現場名：出張修理だけは repair_location_type で判定
+            if site_filter:
+                if site_filter == "出張修理":
+                    if extracted.get("repair_location_type") != "dispatch":
+                        continue
+                else:
+                    site_name = str(extracted.get("site_name") or "")
+                    if site_filter.casefold() not in site_name.casefold():
+                        continue
+
+            if aggregation_type == "staff":
+                if str(extracted.get("repair_staff") or "").strip() != repair_staff:
+                    continue
+
+                report_count += 1
+                work_time_minutes += int(parse_number(
+                    extracted.get("work_time_minutes")
+                ) or 0)
+                travel_time_minutes += int(parse_number(
+                    extracted.get("travel_time_minutes")
+                ) or 0)
+
+            elif aggregation_type == "supplier":
+                parts = extracted.get("parts_list") or []
+                if not isinstance(parts, list):
+                    continue
+
+                supplier_parts = []
+                for part in parts:
+                    if not isinstance(part, dict):
+                        continue
+                    supplier_name = str(part.get("supplier") or "")
+                    if supplier.casefold() in supplier_name.casefold():
+                        supplier_parts.append(part)
+
+                if not supplier_parts:
+                    continue
+
+                # 1報告書に一致部品が複数あっても報告書件数は1件
+                report_count += 1
+
+                for part in supplier_parts:
+                    part_row_count += 1
+                    unit_price = parse_number(part.get("purchase_amount"))
+                    quantity = parse_number(part.get("quantity"))
+
+                    if unit_price is None or quantity is None:
+                        uncalculable_part_row_count += 1
+                        continue
+
+                    amount_total += unit_price * quantity
+
+        if aggregation_type == "staff":
+            return {
+                "aggregation_type": "staff",
+                "report_count": report_count,
+                "work_time_minutes": work_time_minutes,
+                "travel_time_minutes": travel_time_minutes,
+                "total_time_minutes": work_time_minutes + travel_time_minutes,
+            }
+
+        return {
+            "aggregation_type": "supplier",
+            "report_count": report_count,
+            "part_row_count": part_row_count,
+            "amount_total": round(amount_total, 2),
+            "uncalculable_part_row_count": uncalculable_part_row_count,
+        }
+
+
 
 firestore_service = FirestoreService()
