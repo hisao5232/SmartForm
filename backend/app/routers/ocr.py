@@ -7,7 +7,7 @@ from app.services.gcs_service import gcs_service
 from app.services.tasks_service import tasks_service
 from app.exceptions import PermanentError, TransientError  # ← 追加
 from app.firebase_auth import require_totp_user
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, Annotated
 from pydantic import BaseModel
 from datetime import datetime
 import uuid
@@ -435,6 +435,7 @@ async def get_detailed_analytics(
     site_filter: Optional[str] = None,
     repair_staff: Optional[str] = None,
     supplier: Optional[str] = None,
+    parts_offset: Annotated[int, Query(ge=0)] = 0,
     current_user: dict = Depends(require_totp_user),
 ):
     """作業者別または仕入先別の詳細集計を取得する。"""
@@ -497,16 +498,23 @@ async def get_detailed_analytics(
                 detail="仕入先名を指定してください",
             )
 
+        analytics_params = {
+            "aggregation_type": aggregation_type,
+            "start_date": start_date,
+            "end_date": end_date,
+            "customer": customer,
+            "machine_name": machine_name,
+            "management_no": management_no,
+            "site_filter": site_filter,
+            "repair_staff": repair_staff,
+            "supplier": supplier,
+        }
+
+        if aggregation_type == "supplier" and parts_offset > 0:
+            analytics_params["parts_offset"] = parts_offset
+
         results = await firestore_service.get_detailed_analytics(
-            aggregation_type=aggregation_type,
-            start_date=start_date,
-            end_date=end_date,
-            customer=customer,
-            machine_name=machine_name,
-            management_no=management_no,
-            site_filter=site_filter,
-            repair_staff=repair_staff,
-            supplier=supplier,
+            **analytics_params
         )
         return {"results": results}
 

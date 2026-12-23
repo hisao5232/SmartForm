@@ -502,6 +502,8 @@ class FirestoreService:
         site_filter: str | None = None,
         repair_staff: str | None = None,
         supplier: str | None = None,
+        parts_offset: int = 0,
+        parts_limit: int = 10,
     ) -> dict:
         """共通条件で絞り込み、作業者別または仕入先別に集計する。"""
 
@@ -535,6 +537,8 @@ class FirestoreService:
         part_row_count = 0
         amount_total = 0.0
         uncalculable_part_row_count = 0
+        supplier_names = set()
+        top_parts = []
 
         for doc in docs:
             data = doc.to_dict() or {}
@@ -615,9 +619,12 @@ class FirestoreService:
                 for part in parts:
                     if not isinstance(part, dict):
                         continue
-                    supplier_name = str(part.get("supplier") or "")
+
+                    supplier_name = str(part.get("supplier") or "").strip()
                     if supplier.casefold() in supplier_name.casefold():
                         supplier_parts.append(part)
+                        if supplier_name:
+                            supplier_names.add(supplier_name)
 
                 if not supplier_parts:
                     continue
@@ -632,9 +639,20 @@ class FirestoreService:
 
                     if unit_price is None or quantity is None:
                         uncalculable_part_row_count += 1
-                        continue
 
-                    amount_total += unit_price * quantity
+                    if unit_price is not None:
+                        top_parts.append({
+                            "part_name": part.get("part_name"),
+                            "purchase_amount": unit_price,
+                            "date": report_date,
+                            "machine_name": extracted.get("machine_name"),
+                            "management_no": extracted.get("management_no"),
+                            "customer_type": extracted.get("customer_type"),
+                            "part_no": part.get("part_no"),
+                        })
+
+                    if unit_price is not None and quantity is not None:
+                        amount_total += unit_price * quantity
 
         if aggregation_type == "staff":
             return {
@@ -649,12 +667,29 @@ class FirestoreService:
                 "total_time_minutes": work_time_minutes + travel_time_minutes,
             }
 
+        top_parts.sort(
+            key=lambda item: (
+                -item["purchase_amount"],
+                str(item.get("date") or ""),
+                str(item.get("part_name") or ""),
+                str(item.get("part_no") or ""),
+            )
+        )
+
+        parts_offset = max(0, parts_offset)
+        parts_limit = max(1, parts_limit)
+        paged_parts = top_parts[parts_offset:parts_offset + parts_limit]
+
         return {
             "aggregation_type": "supplier",
             "report_count": report_count,
             "part_row_count": part_row_count,
             "amount_total": round(amount_total, 2),
             "uncalculable_part_row_count": uncalculable_part_row_count,
+            "supplier_names": sorted(supplier_names),
+            "top_parts": paged_parts,
+            "parts_offset": parts_offset,
+            "has_more_parts": parts_offset + parts_limit < len(top_parts),
         }
 
 

@@ -32,6 +32,18 @@ interface AnalyticsResult {
   part_row_count?: number;
   amount_total?: number;
   uncalculable_part_row_count?: number;
+  supplier_names?: string[];
+  top_parts?: {
+    part_name?: string | null;
+    purchase_amount: number;
+    date?: string | null;
+    machine_name?: string | null;
+    management_no?: string | null;
+    customer_type?: string | null;
+    part_no?: string | null;
+  }[];
+  parts_offset?: number;
+  has_more_parts?: boolean;
 }
 
 const API_BASE_URL =
@@ -92,6 +104,7 @@ export default function DetailedAnalyticsPage() {
 
   const [staffList, setStaffList] = useState<string[]>([]);
   const [result, setResult] = useState<AnalyticsResult | null>(null);
+  const [partsOffset, setPartsOffset] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -135,7 +148,7 @@ export default function DetailedAnalyticsPage() {
     fetchStaff();
   }, [user, mfaVerified]);
 
-  const handleAggregate = async () => {
+  const handleAggregate = async (offset = 0) => {
     if (!user || !mfaVerified) return;
 
     if (startDate && endDate && startDate > endDate) {
@@ -155,7 +168,10 @@ export default function DetailedAnalyticsPage() {
 
     setLoading(true);
     setError(null);
-    setResult(null);
+
+    if (offset === 0) {
+      setResult(null);
+    }
 
     try {
       const idToken = await user.getIdToken();
@@ -178,6 +194,7 @@ export default function DetailedAnalyticsPage() {
         params.set('repair_staff', repairStaff);
       } else {
         params.set('supplier', supplier.trim());
+        params.set('parts_offset', String(offset));
       }
 
       const response = await fetch(
@@ -198,6 +215,7 @@ export default function DetailedAnalyticsPage() {
 
       const data = await response.json();
       setResult(data.results);
+      setPartsOffset(offset);
     } catch (err) {
       setError(
         err instanceof Error
@@ -219,6 +237,7 @@ export default function DetailedAnalyticsPage() {
     setRepairStaff('');
     setSupplier('');
     setResult(null);
+    setPartsOffset(0);
     setError(null);
   };
 
@@ -407,7 +426,7 @@ export default function DetailedAnalyticsPage() {
           <div className="mt-6 flex flex-wrap gap-3">
             <button
               type="button"
-              onClick={handleAggregate}
+              onClick={() => handleAggregate(0)}
               disabled={loading}
               className="rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -531,25 +550,133 @@ export default function DetailedAnalyticsPage() {
               })()}
               </>
             ) : (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-2">
-                <ResultCard
-                  label="報告書件数"
-                  value={`${result.report_count} 件`}
-                />
-                <ResultCard
-                  label="該当部品行数"
-                  value={`${result.part_row_count || 0} 行`}
-                />
-                <ResultCard
-                  label="仕入金額合計"
-                  value={formatAmount(result.amount_total || 0)}
-                  highlight
-                />
-                <ResultCard
-                  label="金額計算できなかった部品行数"
-                  value={`${result.uncalculable_part_row_count || 0} 行`}
-                />
-              </div>
+              <>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-2">
+                  <ResultCard
+                    label="報告書件数"
+                    value={`${result.report_count} 件`}
+                  />
+                  <ResultCard
+                    label="該当部品行数"
+                    value={`${result.part_row_count || 0} 行`}
+                  />
+                  <ResultCard
+                    label="仕入金額合計"
+                    value={formatAmount(result.amount_total || 0)}
+                    highlight
+                  />
+                  <ResultCard
+                    label="金額計算できなかった部品行数"
+                    value={`${result.uncalculable_part_row_count || 0} 行`}
+                  />
+                </div>
+
+                <div className="mt-8 border-t border-slate-200 pt-6">
+                  <h4 className="mb-3 font-semibold text-slate-800">
+                    該当する仕入先一覧
+                  </h4>
+                  {result.supplier_names?.length ? (
+                    <div className="flex flex-wrap gap-2">
+                      {result.supplier_names.map((name) => (
+                        <span
+                          key={name}
+                          className="rounded-full bg-blue-50 px-3 py-1.5 text-sm text-blue-800"
+                        >
+                          {name}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-500">
+                      該当する仕入先はありません。
+                    </p>
+                  )}
+                </div>
+
+                <div className="mt-8 border-t border-slate-200 pt-6">
+                  <h4 className="mb-2 font-semibold text-slate-800">
+                    単価の高い部品ランキング
+                  </h4>
+                  <p className="mb-4 text-sm text-slate-500">
+                    単価の高い順に10件ずつ表示します。
+                  </p>
+
+                  {result.top_parts?.length ? (
+                    <>
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[900px] border-collapse text-left text-sm">
+                          <thead>
+                            <tr className="border-b bg-slate-50 text-slate-600">
+                              <th className="px-3 py-3">順位</th>
+                              <th className="px-3 py-3">部品名</th>
+                              <th className="px-3 py-3">報告日</th>
+                              <th className="px-3 py-3">機械名</th>
+                              <th className="px-3 py-3">管理番号</th>
+                              <th className="px-3 py-3">機械区分</th>
+                              <th className="px-3 py-3">部品番号</th>
+                              <th className="px-3 py-3 text-right">単価</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {result.top_parts.map((part, index) => (
+                              <tr
+                                key={`${result.parts_offset || 0}-${index}`}
+                                className="border-b border-slate-100 hover:bg-slate-50"
+                              >
+                                <td className="px-3 py-3">
+                                  {(result.parts_offset || 0) + index + 1}
+                                </td>
+                                <td className="px-3 py-3">
+                                  {part.part_name || '不明'}
+                                </td>
+                                <td className="px-3 py-3">
+                                  {part.date || '－'}
+                                </td>
+                                <td className="px-3 py-3">
+                                  {part.machine_name || '－'}
+                                </td>
+                                <td className="px-3 py-3">
+                                  {part.management_no || '－'}
+                                </td>
+                                <td className="px-3 py-3">
+                                  {part.customer_type === 'own_lease'
+                                    ? '自社リース機'
+                                    : part.customer_type === 'client'
+                                      ? '先方機'
+                                      : '不明'}
+                                </td>
+                                <td className="px-3 py-3">
+                                  {part.part_no || '－'}
+                                </td>
+                                <td className="px-3 py-3 text-right font-semibold text-blue-700">
+                                  {formatAmount(part.purchase_amount)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {result.has_more_parts && (
+                        <div className="mt-5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => handleAggregate(partsOffset + 10)}
+                            disabled={loading}
+                            className="rounded-lg border border-blue-300 px-6 py-2.5 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {loading ? '読み込み中...' : '次へ'}
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <p className="rounded-lg bg-slate-50 p-6 text-center text-sm text-slate-500">
+                      該当する部品データはありません。
+                    </p>
+                  )}
+                </div>
+              </>
             )}
           </section>
         )}

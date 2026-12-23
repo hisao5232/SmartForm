@@ -342,5 +342,54 @@ class TestDetailedAnalytics(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["work_time_minutes"], 120)
 
 
+    async def test_supplier_names_and_top_parts_pagination(self):
+        parts = []
+        for index in range(15):
+            parts.append({
+                "supplier": "日立建機" if index % 2 == 0 else "日立建機サービス",
+                "part_name": f"部品{index + 1}",
+                "part_no": f"PN-{index + 1:03}",
+                "purchase_amount": str((index + 1) * 100),
+                "quantity": "2",
+            })
+
+        records = [{
+            "date": "2026-12-20",
+            "machine_name": "RX306",
+            "management_no": "ABC-123",
+            "customer_type": "own_lease",
+            "parts_list": parts,
+        }]
+
+        first_page = await self.run_analytics(
+            records, "supplier",
+            supplier="日立建機",
+            parts_offset=0,
+            parts_limit=10,
+        )
+        second_page = await self.run_analytics(
+            records, "supplier",
+            supplier="日立建機",
+            parts_offset=10,
+            parts_limit=10,
+        )
+
+        self.assertEqual(
+            first_page["supplier_names"],
+            ["日立建機", "日立建機サービス"],
+        )
+        self.assertEqual(len(first_page["top_parts"]), 10)
+        self.assertEqual(first_page["top_parts"][0]["purchase_amount"], 1500)
+        self.assertEqual(first_page["top_parts"][0]["part_name"], "部品15")
+        self.assertEqual(first_page["top_parts"][0]["date"], "2026-12-20")
+        self.assertEqual(first_page["top_parts"][0]["machine_name"], "RX306")
+        self.assertEqual(first_page["top_parts"][0]["management_no"], "ABC-123")
+        self.assertEqual(first_page["top_parts"][0]["customer_type"], "own_lease")
+        self.assertEqual(first_page["top_parts"][0]["part_no"], "PN-015")
+        self.assertTrue(first_page["has_more_parts"])
+        self.assertEqual(len(second_page["top_parts"]), 5)
+        self.assertFalse(second_page["has_more_parts"])
+
+
 if __name__ == "__main__":
     unittest.main()
