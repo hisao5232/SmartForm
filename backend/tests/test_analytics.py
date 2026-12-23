@@ -358,5 +358,66 @@ class TestAnalytics(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(breakdown["repair_location_type"]["total"], 3)
 
 
+    async def test_monthly_report_counts_include_zero_months(self):
+        records = [
+            {
+                "date": "2026-12-01",
+                "machine_category": "重機",
+                "repair_staff": "田中",
+            },
+            {
+                "date": "2027-02-15",
+                "machine_category": "重機",
+            },
+        ]
+
+        result = await self.run_analytics(
+            records,
+            start_date="2026-12-01",
+            end_date="2027-02-28",
+        )
+
+        self.assertEqual(
+            result["monthly_reports"],
+            [
+                {"month": "2026-12", "count": 1},
+                {"month": "2027-01", "count": 0},
+                {"month": "2027-02", "count": 1},
+            ],
+        )
+
+    async def test_monthly_report_counts_respect_filters(self):
+        records = [
+            {
+                "date": "2026-12-01",
+                "machine_category": "重機",
+                "repair_staff": "田中",
+            },
+            {
+                "date": "2026-12-02",
+                "machine_category": "小物",
+                "repair_staff": "佐藤",
+            },
+            {
+                "date": "2027-01-05",
+                "machine_category": "重機",
+                "repair_staff": "田中",
+            },
+        ]
+
+        result = await self.run_analytics(
+            records,
+            machine_category="重機",
+        )
+
+        self.assertEqual(
+            result["monthly_reports"],
+            [
+                {"month": "2026-12", "count": 1},
+                {"month": "2027-01", "count": 1},
+            ],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

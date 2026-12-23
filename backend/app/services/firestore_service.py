@@ -369,6 +369,8 @@ class FirestoreService:
             "repair_location_type",
         ]
         breakdown_grouped = {field: {} for field in breakdown_fields}
+        monthly_counts = {}
+        matching_months = set()
 
         lease_customers = {
             "厚木リース機",
@@ -413,6 +415,16 @@ class FirestoreService:
                 continue
             if has_tokujiken is not None and extracted.get("has_tokujiken") is not has_tokujiken:
                 continue
+
+            # 月別件数集計（既存の全絞り込み条件を通過した報告書）
+            try:
+                parsed_date = datetime.strptime(report_date, "%Y-%m-%d")
+                if parsed_date.strftime("%Y-%m-%d") == report_date:
+                    month = parsed_date.strftime("%Y-%m")
+                    monthly_counts[month] = monthly_counts.get(month, 0) + 1
+                    matching_months.add(month)
+            except ValueError:
+                pass
 
             # 既存の機械分類・作業者別集計
             if category in grouped and staff:
@@ -488,6 +500,39 @@ class FirestoreService:
             }
 
         result["breakdown"] = breakdown
+
+        # 指定期間、または該当データの最古から最新までの月を作成
+        start_month = start_date[:7] if start_date else (
+            min(matching_months) if matching_months else None
+        )
+        end_month = end_date[:7] if end_date else (
+            max(matching_months) if matching_months else None
+        )
+
+        # データがない場合でも、指定された期間の0件の月を表示する
+        if not start_month and end_month:
+            start_month = end_month
+        if not end_month and start_month:
+            end_month = start_month
+
+        monthly_reports = []
+        if start_month and end_month:
+            current = datetime.strptime(start_month, "%Y-%m")
+            last = datetime.strptime(end_month, "%Y-%m")
+
+            while current <= last:
+                month = current.strftime("%Y-%m")
+                monthly_reports.append({
+                    "month": month,
+                    "count": monthly_counts.get(month, 0),
+                })
+
+                if current.month == 12:
+                    current = current.replace(year=current.year + 1, month=1)
+                else:
+                    current = current.replace(month=current.month + 1)
+
+        result["monthly_reports"] = monthly_reports
         return result
 
 
