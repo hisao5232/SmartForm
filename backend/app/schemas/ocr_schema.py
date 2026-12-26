@@ -138,26 +138,35 @@ class OCRReportResponse(BaseModel):
 
 
 
-class CompanyIdentificationResponse(BaseModel):
+class ClassifiedPage(BaseModel):
+    page_number: int = Field(description="PDF内のページ番号（1始まり）")
     document_type: Literal[
         "internal_report",
-        "external_document",
-        "unknown"
+        "external_report",
+        "repair_receipt",
+        "other",
+        "unknown",
     ] = Field(
         description=(
-            "帳票の種類。社内の修理報告書ならinternal_report、"
-            "外部会社が発行した帳票ならexternal_document、"
-            "どちらか判定できない場合はunknown。"
+            "ページ単位の帳票分類。社内の修理報告書はinternal_report、"
+            "外部会社が発行した報告書はexternal_report、"
+            "修理受品書はrepair_receipt、それ以外はother、"
+            "判定できない場合はunknown。"
         )
     )
-    company_name: Optional[str] = Field(
+    title: Optional[str] = Field(
         default=None,
-        description=(
-            "帳票の発行元・作成元の会社名を抽出する。"
-            "得意先名、請求先名、納品先名ではなく、"
-            "帳票を発行した会社そのものの正式名称を読み取る。"
-            "会社名が確認できない場合はnullを返す。"
-        ),
+        description="ページ上部に印字された帳票タイトル"
+    )
+    issuer_company_name: Optional[str] = Field(
+        default=None,
+        description="external_reportの場合のみ、帳票の発行元会社名。その他のページはnull"
+    )
+
+
+class PageClassificationResponse(BaseModel):
+    pages: List[ClassifiedPage] = Field(
+        description="PDFの全ページを漏れなく、元のページ順に分類した結果"
     )
 
 

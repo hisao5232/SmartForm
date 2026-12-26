@@ -69,8 +69,8 @@ class TestExternalOCR(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.service = GeminiService()
         self.company = {
-            "id": "nakamura_tire",
-            "name": "有限会社ナカムラタイヤ",
+            "id": "test_company",
+            "name": "有限会社テスト商会",
             "ocr_prompt": "部品明細を正確に読み取る",
         }
 
@@ -79,7 +79,7 @@ class TestExternalOCR(unittest.IsolatedAsyncioTestCase):
         from types import SimpleNamespace
 
         response_data = {
-            "raw_text": "有限会社ナカムラタイヤ",
+            "raw_text": "有限会社テスト商会",
             "extracted_data": {
                 "date": "2026-12-25",
                 "parts_list": [],
@@ -99,7 +99,7 @@ class TestExternalOCR(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             result["extracted_data"]["external_company_name"],
-            "有限会社ナカムラタイヤ",
+            "有限会社テスト商会",
         )
         self.assertEqual(
             result["extracted_data"]["total_amount"],
@@ -167,3 +167,64 @@ class TestExternalOCR(unittest.IsolatedAsyncioTestCase):
                 await self.service.transcribe_external_pdf(
                     b"dummy", self.company
                 )
+
+
+class TestPageClassification(unittest.IsolatedAsyncioTestCase):
+
+    async def asyncSetUp(self):
+        self.service = GeminiService()
+
+    async def test_classify_pages_success(self):
+        import json
+        from types import SimpleNamespace
+
+        response_data = {
+            "pages": [
+                {
+                    "page_number": 1,
+                    "document_type": "internal_report",
+                    "title": "修理報告書",
+                    "issuer_company_name": None,
+                },
+                {
+                    "page_number": 2,
+                    "document_type": "repair_receipt",
+                    "title": "修理受品書",
+                    "issuer_company_name": None,
+                },
+            ]
+        }
+
+        with patch.object(
+            self.service.client.aio.models,
+            "generate_content",
+            new_callable=AsyncMock,
+            return_value=SimpleNamespace(text=json.dumps(response_data)),
+        ):
+            result = await self.service.classify_pages(b"dummy")
+
+        self.assertEqual(result, response_data)
+
+    async def test_classify_pages_429_is_transient_error(self):
+        with patch.object(
+            self.service.client.aio.models,
+            "generate_content",
+            new_callable=AsyncMock,
+            side_effect=genai_errors.ClientError(
+                429, {"error": {"message": "rate limit"}}
+            ),
+        ):
+            with self.assertRaises(TransientError):
+                await self.service.classify_pages(b"dummy")
+
+    async def test_classify_pages_invalid_json_is_permanent_error(self):
+        from types import SimpleNamespace
+
+        with patch.object(
+            self.service.client.aio.models,
+            "generate_content",
+            new_callable=AsyncMock,
+            return_value=SimpleNamespace(text="invalid json"),
+        ):
+            with self.assertRaises(PermanentError):
+                await self.service.classify_pages(b"dummy")

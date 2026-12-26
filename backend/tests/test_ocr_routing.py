@@ -1,6 +1,24 @@
 from unittest.mock import AsyncMock, patch
+from io import BytesIO
 
 import pytest
+from pypdf import PdfWriter
+
+
+def make_test_pdf(page_count=3):
+    """ページ抽出テスト用の空白PDFを生成する。"""
+    writer = PdfWriter()
+    for _ in range(page_count):
+        writer.add_blank_page(width=612, height=792)
+
+    output = BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
+def make_classification(*pages):
+    """ページ分類結果を生成する。"""
+    return {"pages": list(pages)}
 
 with patch("google.cloud.firestore.AsyncClient"), \
      patch("google.cloud.storage.Client"), \
@@ -15,6 +33,7 @@ async def test_internal_report_uses_existing_ocr():
         filename="test.pdf",
         task_id="test-task",
     )
+    pdf_bytes = make_test_pdf(3)
 
     with patch.object(
         ocr.firestore_service, "get_task_document",
@@ -27,17 +46,18 @@ async def test_internal_report_uses_existing_ocr():
         new_callable=AsyncMock, return_value="test-task"
     ) as save_transcription, patch.object(
         ocr.gcs_service, "download_bytes",
-        new_callable=AsyncMock, return_value=b"dummy"
+        new_callable=AsyncMock, return_value=pdf_bytes
     ), patch.object(
         ocr.gcs_service, "delete_file",
         new_callable=AsyncMock
     ), patch.object(
-        ocr.gemini_service, "identify_company",
+        ocr.gemini_service, "classify_pages",
         new_callable=AsyncMock,
-        return_value={
-            "document_type": "internal_report",
-            "company_name": None,
-        }
+        return_value=make_classification(
+            {"page_number": 1, "document_type": "internal_report"},
+            {"page_number": 2, "document_type": "repair_receipt"},
+            {"page_number": 3, "document_type": "other"},
+        )
     ), patch.object(
         ocr.gemini_service, "transcribe_pdf",
         new_callable=AsyncMock,
@@ -55,11 +75,15 @@ async def test_internal_report_uses_existing_ocr():
         )
 
     assert result["status"] == "success"
-    transcribe_pdf.assert_awaited_once_with(b"dummy")
+    transcribe_pdf.assert_awaited_once()
+    from pypdf import PdfReader
+    selected_pdf = transcribe_pdf.await_args.args[0]
+    assert len(PdfReader(BytesIO(selected_pdf)).pages) == 1
     transcribe_external_pdf.assert_not_awaited()
     save_transcription.assert_awaited_once()
     assert save_transcription.await_args.kwargs["metadata"] == {
-        "document_type": "internal_report"
+        "document_type": "internal_report",
+        "selected_page_numbers": [1],
     }
 
 
@@ -76,6 +100,7 @@ async def test_external_document_uses_company_specific_ocr():
         "aliases": (),
         "ocr_prompt": "テスト用指示",
     }
+    pdf_bytes = make_test_pdf(2)
 
     with patch.object(
         ocr.firestore_service, "get_task_document",
@@ -88,17 +113,21 @@ async def test_external_document_uses_company_specific_ocr():
         new_callable=AsyncMock, return_value="external-task"
     ) as save_transcription, patch.object(
         ocr.gcs_service, "download_bytes",
-        new_callable=AsyncMock, return_value=b"external-pdf"
+        new_callable=AsyncMock, return_value=pdf_bytes
     ), patch.object(
         ocr.gcs_service, "delete_file",
         new_callable=AsyncMock
     ), patch.object(
-        ocr.gemini_service, "identify_company",
+        ocr.gemini_service, "classify_pages",
         new_callable=AsyncMock,
-        return_value={
-            "document_type": "external_document",
-            "company_name": "株式会社テスト商会",
-        }
+        return_value=make_classification(
+            {
+                "page_number": 1,
+                "document_type": "external_report",
+                "issuer_company_name": "株式会社テスト商会",
+            },
+            {"page_number": 2, "document_type": "repair_receipt"},
+        )
     ), patch.object(
         ocr, "match_external_company",
         return_value={"status": "matched", "company": company}
@@ -119,14 +148,17 @@ async def test_external_document_uses_company_specific_ocr():
         )
 
     assert result["status"] == "success"
-    transcribe_external_pdf.assert_awaited_once_with(
-        b"external-pdf", company
-    )
+    transcribe_external_pdf.assert_awaited_once()
+    from pypdf import PdfReader
+    selected_pdf = transcribe_external_pdf.await_args.args[0]
+    assert len(PdfReader(BytesIO(selected_pdf)).pages) == 1
+    assert transcribe_external_pdf.await_args.args[1] == company
     transcribe_pdf.assert_not_awaited()
 
     metadata = save_transcription.await_args.kwargs["metadata"]
     assert metadata == {
         "document_type": "external_document",
+        "selected_page_numbers": [1],
         "detected_company_name": "株式会社テスト商会",
         "classification_status": "matched",
         "matched_company_id": "vendor_001",
@@ -153,17 +185,19 @@ async def test_unregistered_external_company_goes_to_needs_review():
         new_callable=AsyncMock
     ) as save_needs_review, patch.object(
         ocr.gcs_service, "download_bytes",
-        new_callable=AsyncMock, return_value=b"unknown-pdf"
+        new_callable=AsyncMock, return_value=make_test_pdf(1)
     ), patch.object(
         ocr.gcs_service, "delete_file",
         new_callable=AsyncMock
     ) as delete_file, patch.object(
-        ocr.gemini_service, "identify_company",
+        ocr.gemini_service, "classify_pages",
         new_callable=AsyncMock,
-        return_value={
-            "document_type": "external_document",
-            "company_name": "未登録会社",
-        }
+        return_value=make_classification({
+            "page_number": 1,
+            "document_type": "external_report",
+            "title": "修理報告書",
+            "issuer_company_name": "未登録会社",
+        })
     ), patch.object(
         ocr, "match_external_company",
         return_value={"status": "not_found", "company": None}
@@ -207,17 +241,19 @@ async def test_unknown_document_type_goes_to_needs_review():
         new_callable=AsyncMock
     ) as save_needs_review, patch.object(
         ocr.gcs_service, "download_bytes",
-        new_callable=AsyncMock, return_value=b"unknown-pdf"
+        new_callable=AsyncMock, return_value=make_test_pdf(1)
     ), patch.object(
         ocr.gcs_service, "delete_file",
         new_callable=AsyncMock
     ) as delete_file, patch.object(
-        ocr.gemini_service, "identify_company",
+        ocr.gemini_service, "classify_pages",
         new_callable=AsyncMock,
-        return_value={
-            "document_type": "unknown",
-            "company_name": None,
-        }
+        return_value=make_classification({
+            "page_number": 1,
+            "document_type": "other",
+            "title": "納品書",
+            "issuer_company_name": None,
+        })
     ), patch.object(
         ocr.gemini_service, "transcribe_pdf",
         new_callable=AsyncMock
@@ -265,17 +301,19 @@ async def test_external_company_without_unique_match_goes_to_needs_review(
         new_callable=AsyncMock
     ) as save_needs_review, patch.object(
         ocr.gcs_service, "download_bytes",
-        new_callable=AsyncMock, return_value=b"company-pdf"
+        new_callable=AsyncMock, return_value=make_test_pdf(1)
     ), patch.object(
         ocr.gcs_service, "delete_file",
         new_callable=AsyncMock
-    ), patch.object(
-        ocr.gemini_service, "identify_company",
+    ) as delete_file, patch.object(
+        ocr.gemini_service, "classify_pages",
         new_callable=AsyncMock,
-        return_value={
-            "document_type": "external_document",
-            "company_name": "判定困難な会社",
-        }
+        return_value=make_classification({
+            "page_number": 1,
+            "document_type": "external_report",
+            "title": "修理報告書",
+            "issuer_company_name": "判定困難な会社",
+        })
     ), patch.object(
         ocr, "match_external_company",
         return_value={"status": match_status, "company": None}
@@ -297,6 +335,7 @@ async def test_external_company_without_unique_match_goes_to_needs_review(
         classification_status=match_status,
     )
     transcribe_external_pdf.assert_not_awaited()
+    delete_file.assert_awaited_once_with(payload.gcs_uri)
 
 
 @pytest.mark.asyncio
@@ -315,9 +354,9 @@ async def test_needs_review_task_is_not_processed_again():
         ocr.gcs_service, "delete_file",
         new_callable=AsyncMock,
     ) as delete_file, patch.object(
-        ocr.gemini_service, "identify_company",
+        ocr.gemini_service, "classify_pages",
         new_callable=AsyncMock,
-    ) as identify_company, patch.object(
+    ) as classify_pages, patch.object(
         ocr.gemini_service, "transcribe_pdf",
         new_callable=AsyncMock,
     ) as transcribe_pdf, patch.object(
@@ -330,7 +369,7 @@ async def test_needs_review_task_is_not_processed_again():
         )
 
     assert result["status"] == "needs_review"
-    identify_company.assert_not_awaited()
+    classify_pages.assert_not_awaited()
     transcribe_pdf.assert_not_awaited()
     transcribe_external_pdf.assert_not_awaited()
     delete_file.assert_awaited_once_with(payload.gcs_uri)

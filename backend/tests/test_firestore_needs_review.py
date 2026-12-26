@@ -61,17 +61,17 @@ async def test_save_needs_review_with_matched_company(firestore_service):
         task_id="test-task",
         filename="test.pdf",
         document_type="external_document",
-        detected_company_name="ナカムラタイヤ",
+        detected_company_name="テスト商会",
         classification_status="matched",
         matched_company={
-            "id": "nakamura_tire",
-            "name": "有限会社ナカムラタイヤ",
+            "id": "test_company",
+            "name": "有限会社テスト商会",
         },
     )
 
     data = doc_ref.set.await_args.args[0]
-    assert data["matched_company_id"] == "nakamura_tire"
-    assert data["matched_company_name"] == "有限会社ナカムラタイヤ"
+    assert data["matched_company_id"] == "test_company"
+    assert data["matched_company_name"] == "有限会社テスト商会"
 
 
 @pytest.mark.asyncio

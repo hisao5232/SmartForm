@@ -46,3 +46,4 @@ urllib3==2.8.0
 uvicorn==0.53.0
 websockets==16.1.1
 firebase-admin
+pypdf==7.4.2

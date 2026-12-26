@@ -14,9 +14,10 @@ from google.genai import types
 from google.genai import errors as genai_errors
 from app.config import settings
 from app.exceptions import PermanentError, TransientError
-from app.schemas.ocr_schema import OCRReportResponse, CompanyIdentificationResponse, ExternalOCRResponse
+from app.schemas.ocr_schema import OCRReportResponse, ExternalOCRResponse, PageClassificationResponse
 from app.services.ocr_prompt import build_ocr_prompt
-from app.services.external_ocr_prompt import build_company_identification_prompt, build_external_ocr_prompt
+from app.services.external_ocr_prompt import build_external_ocr_prompt
+from app.services.page_classification_prompt import build_page_classification_prompt
 from app.services.ocr_normalizers import apply_all_normalizations
 
 
@@ -25,11 +26,11 @@ class GeminiService:
         self.client = genai.Client(api_key=settings.GEMINI_API_KEY)
         self.model_name = "gemini-3.5-flash-lite"
 
-    async def identify_company(self, pdf_bytes: bytes) -> dict:
+    async def classify_pages(self, pdf_bytes: bytes) -> dict:
         """
-        PDFの帳票種類と発行元会社名を識別する。
+        PDFの全ページを帳票種類ごとに分類する。
         """
-        prompt = build_company_identification_prompt()
+        prompt = build_page_classification_prompt()
         pdf_part = types.Part.from_bytes(
             data=pdf_bytes,
             mime_type="application/pdf"
@@ -41,7 +42,7 @@ class GeminiService:
                 contents=[pdf_part, prompt],
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
-                    response_schema=CompanyIdentificationResponse,
+                    response_schema=PageClassificationResponse,
                     temperature=0.1
                 )
             )
@@ -64,32 +65,13 @@ class GeminiService:
             result = json.loads(response.text)
         except (json.JSONDecodeError, AttributeError) as e:
             raise PermanentError(
-                f"帳票識別の応答をJSONとして解釈できませんでした: {e}"
+                f"ページ分類の応答をJSONとして解釈できませんでした: {e}"
             ) from e
 
-        if not isinstance(result, dict):
-            raise PermanentError("帳票識別の応答形式が不正です")
+        if not isinstance(result, dict) or not isinstance(result.get("pages"), list):
+            raise PermanentError("ページ分類の応答形式が不正です")
 
-        document_type = result.get("document_type")
-        if document_type not in (
-            "internal_report",
-            "external_document",
-            "unknown",
-        ):
-            document_type = "unknown"
-
-        company_name = result.get("company_name")
-        if document_type != "external_document":
-            company_name = None
-        elif not isinstance(company_name, str) or not company_name.strip():
-            company_name = None
-        else:
-            company_name = company_name.strip()
-
-        return {
-            "document_type": document_type,
-            "company_name": company_name,
-        }
+        return result
 
     async def transcribe_external_pdf(self, pdf_bytes: bytes, company: dict) -> dict:
         """

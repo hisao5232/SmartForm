@@ -13,11 +13,11 @@ def external_company_master(tmp_path, monkeypatch):
             {
                 "companies": [
                     {
-                        "id": "nakamura_tire",
-                        "name": "有限会社ナカムラタイヤ",
+                        "id": "test_company",
+                        "name": "有限会社テスト商会",
                         "aliases": [
-                            "（有）ナカムラタイヤ",
-                            "ナカムラタイヤ",
+                            "（有）テスト商会",
+                            "テスト商会",
                         ],
                     },
                     {
@@ -43,26 +43,26 @@ def external_company_master(tmp_path, monkeypatch):
 
 
 def test_match_external_company_by_official_name(external_company_master):
-    result = master_data.match_external_company("有限会社ナカムラタイヤ")
+    result = master_data.match_external_company("有限会社テスト商会")
 
     assert result["status"] == "matched"
-    assert result["company"]["id"] == "nakamura_tire"
+    assert result["company"]["id"] == "test_company"
 
 
 def test_match_external_company_by_alias(external_company_master):
-    result = master_data.match_external_company("ナカムラタイヤ")
+    result = master_data.match_external_company("テスト商会")
 
     assert result["status"] == "matched"
-    assert result["company"]["id"] == "nakamura_tire"
+    assert result["company"]["id"] == "test_company"
 
 
 def test_match_external_company_normalizes_width_and_spaces(
     external_company_master,
 ):
-    result = master_data.match_external_company("（有） ナカムラタイヤ")
+    result = master_data.match_external_company("（有） テスト商会")
 
     assert result["status"] == "matched"
-    assert result["company"]["id"] == "nakamura_tire"
+    assert result["company"]["id"] == "test_company"
 
 
 def test_match_external_company_not_found(external_company_master):
@@ -73,7 +73,7 @@ def test_match_external_company_not_found(external_company_master):
 
 def test_match_external_company_ambiguous(external_company_master):
     companies = list(master_data.get_external_companies())
-    companies[1]["aliases"] = ("ナカムラタイヤ",)
+    companies[1]["aliases"] = ("テスト商会",)
     master_data.get_external_companies.cache_clear()
 
     # 同じ別名を持つ会社が2社ある状態を作る
@@ -84,7 +84,7 @@ def test_match_external_company_ambiguous(external_company_master):
             "get_external_companies",
             lambda: tuple(companies),
         )
-        result = master_data.match_external_company("ナカムラタイヤ")
+        result = master_data.match_external_company("テスト商会")
     finally:
         monkeypatch.undo()
 

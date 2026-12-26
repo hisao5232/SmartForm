@@ -5,6 +5,8 @@ from app.services.gemini_service import gemini_service
 from app.services.firestore_service import firestore_service
 from app.services.gcs_service import gcs_service
 from app.services.tasks_service import tasks_service
+from app.services.document_page_selector import select_ocr_pages
+from app.services.pdf_page_selector import extract_pdf_pages
 from app.exceptions import PermanentError, TransientError  # ← 追加
 from app.firebase_auth import require_totp_user
 from typing import Optional, Dict, Any, Annotated
@@ -161,46 +163,26 @@ async def process_ocr_task(
             retry_count=retry_count,
         )
         pdf_bytes = await gcs_service.download_bytes(payload.gcs_uri)
-        identification = await gemini_service.identify_company(pdf_bytes)
-        document_type = identification.get("document_type")
-        company_name = identification.get("company_name")
-        metadata = {"document_type": document_type}
 
-        if document_type == "internal_report":
-            result_json = await gemini_service.transcribe_pdf(pdf_bytes)
+        # 1. ページ単位で文書種別を分類
+        classification = await gemini_service.classify_pages(pdf_bytes)
+        selection = select_ocr_pages(classification)
 
-        elif document_type == "external_document":
-            match = match_external_company(company_name)
-            if match["status"] != "matched":
-                await firestore_service.save_needs_review(
-                    task_id=payload.task_id,
-                    filename=payload.filename,
-                    document_type=document_type,
-                    detected_company_name=company_name,
-                    classification_status=match["status"],
-                )
-                try:
-                    await gcs_service.delete_file(payload.gcs_uri)
-                except Exception:
-                    logging.exception("GCS cleanup failed for needs_review task")
-                return {
-                    "status": "needs_review",
-                    "doc_id": payload.task_id,
-                    "filename": payload.filename,
-                }
+        document_type = selection["document_type"]
+        page_numbers = selection["page_numbers"]
+        metadata = {
+            "document_type": (
+                "internal_report"
+                if document_type == "internal_report"
+                else "external_document"
+                if document_type == "external_report"
+                else "unknown"
+            ),
+            "selected_page_numbers": page_numbers,
+        }
 
-            company = match["company"]
-            result_json = await gemini_service.transcribe_external_pdf(
-                pdf_bytes, company
-            )
-            metadata.update({
-                "detected_company_name": company_name,
-                "classification_status": "matched",
-                "matched_company_id": company["id"],
-                "matched_company_name": company["name"],
-            })
-
-        else:
+        # OCR対象ページがない場合は確認対象にする
+        if document_type == "unknown" or not page_numbers:
             await firestore_service.save_needs_review(
                 task_id=payload.task_id,
                 filename=payload.filename,
@@ -217,6 +199,81 @@ async def process_ocr_task(
                 "doc_id": payload.task_id,
                 "filename": payload.filename,
             }
+
+        # 2. 選択したページだけでPDFを作成
+        selected_pdf = extract_pdf_pages(pdf_bytes, page_numbers)
+
+        if document_type == "internal_report":
+            result_json = await gemini_service.transcribe_pdf(selected_pdf)
+
+        elif document_type == "external_report":
+            # 発行会社名は選択された外部帳票ページからのみ取得する
+            company_names = sorted({
+                name.strip()
+                for name in selection["company_names"]
+                if isinstance(name, str) and name.strip()
+            })
+
+            if len(company_names) != 1:
+                classification_status = (
+                    "ambiguous" if len(company_names) > 1 else "unreadable"
+                )
+                detected_company_name = (
+                    "、".join(company_names) if company_names else None
+                )
+                await firestore_service.save_needs_review(
+                    task_id=payload.task_id,
+                    filename=payload.filename,
+                    document_type="external_document",
+                    detected_company_name=detected_company_name,
+                    classification_status=classification_status,
+                )
+                try:
+                    await gcs_service.delete_file(payload.gcs_uri)
+                except Exception:
+                    logging.exception("GCS cleanup failed for needs_review task")
+                return {
+                    "status": "needs_review",
+                    "doc_id": payload.task_id,
+                    "filename": payload.filename,
+                }
+
+            company_name = company_names[0]
+            match = match_external_company(company_name)
+
+            if match["status"] != "matched":
+                await firestore_service.save_needs_review(
+                    task_id=payload.task_id,
+                    filename=payload.filename,
+                    document_type="external_document",
+                    detected_company_name=company_name,
+                    classification_status=match["status"],
+                )
+                try:
+                    await gcs_service.delete_file(payload.gcs_uri)
+                except Exception:
+                    logging.exception("GCS cleanup failed for needs_review task")
+                return {
+                    "status": "needs_review",
+                    "doc_id": payload.task_id,
+                    "filename": payload.filename,
+                }
+
+            company = match["company"]
+            result_json = await gemini_service.transcribe_external_pdf(
+                selected_pdf, company
+            )
+            metadata.update({
+                "detected_company_name": company_name,
+                "classification_status": "matched",
+                "matched_company_id": company["id"],
+                "matched_company_name": company["name"],
+            })
+
+        else:
+            raise PermanentError(
+                f"Unsupported selected document type: {document_type}"
+            )
 
         # 3. 日付をISO形式に整える
         extracted_data = result_json.get("extracted_data", {})

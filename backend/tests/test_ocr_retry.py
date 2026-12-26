@@ -1,9 +1,31 @@
 import unittest
+from io import BytesIO
+
+from pypdf import PdfWriter
 from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
 
 from app.exceptions import TransientError
+
+
+
+def make_test_pdf():
+    writer = PdfWriter()
+    writer.add_blank_page(width=612, height=792)
+    output = BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+def make_internal_classification():
+    return {
+        "pages": [{
+            "page_number": 1,
+            "document_type": "internal_report",
+            "title": "修理報告書",
+            "issuer_company_name": None,
+        }]
+    }
 
 # ルーター読み込み時のGoogle Cloudクライアント初期化を回避する
 with patch("google.cloud.firestore.AsyncClient"), \
@@ -29,11 +51,10 @@ class TestOCRRetryHandling(unittest.IsolatedAsyncioTestCase):
     ):
         firestore.get_task_document = AsyncMock(return_value=None)
         firestore.update_upload_status = AsyncMock()
-        gcs.download_bytes = AsyncMock(return_value=b"dummy")
-        gemini.identify_company = AsyncMock(return_value={
-            "document_type": "internal_report",
-            "company_name": None,
-        })
+        gcs.download_bytes = AsyncMock(return_value=make_test_pdf())
+        gemini.classify_pages = AsyncMock(
+            return_value=make_internal_classification()
+        )
         gemini.transcribe_pdf = AsyncMock(
             side_effect=TransientError("temporary error")
         )
@@ -55,11 +76,10 @@ class TestOCRRetryHandling(unittest.IsolatedAsyncioTestCase):
     ):
         firestore.get_task_document = AsyncMock(return_value=None)
         firestore.update_upload_status = AsyncMock()
-        gcs.download_bytes = AsyncMock(return_value=b"dummy")
-        gemini.identify_company = AsyncMock(return_value={
-            "document_type": "internal_report",
-            "company_name": None,
-        })
+        gcs.download_bytes = AsyncMock(return_value=make_test_pdf())
+        gemini.classify_pages = AsyncMock(
+            return_value=make_internal_classification()
+        )
         gemini.transcribe_pdf = AsyncMock(
             side_effect=TransientError("temporary error")
         )
