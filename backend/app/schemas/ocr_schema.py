@@ -5,7 +5,7 @@ Geminiの response_schema として使われ、出力JSONの構造を強制す�
 """
 
 from pydantic import BaseModel, Field
-from typing import List, Optional
+from typing import List, Optional, Literal
 
 
 class PartItem(BaseModel):
@@ -136,3 +136,54 @@ class OCRReportResponse(BaseModel):
     raw_text: str = Field(description="抽出対象ページの転記テキスト。読取順に改行区切りで出力。対象外ページは含めない")
     extracted_data: ExtractedData
 
+
+
+class CompanyIdentificationResponse(BaseModel):
+    document_type: Literal[
+        "internal_report",
+        "external_document",
+        "unknown"
+    ] = Field(
+        description=(
+            "帳票の種類。社内の修理報告書ならinternal_report、"
+            "外部会社が発行した帳票ならexternal_document、"
+            "どちらか判定できない場合はunknown。"
+        )
+    )
+    company_name: Optional[str] = Field(
+        default=None,
+        description=(
+            "帳票の発行元・作成元の会社名を抽出する。"
+            "得意先名、請求先名、納品先名ではなく、"
+            "帳票を発行した会社そのものの正式名称を読み取る。"
+            "会社名が確認できない場合はnullを返す。"
+        ),
+    )
+
+
+class ExternalPartItem(BaseModel):
+    part_name: Optional[str] = Field(default=None, description="部品名")
+    part_no: Optional[str] = Field(default=None, description="部品番号")
+    quantity: Optional[str] = Field(default=None, description="数量・個数")
+    unit_price: Optional[str] = Field(default=None, description="部品の単価")
+    amount: Optional[str] = Field(default=None, description="数量を掛けた部品の金額")
+
+
+class ExternalExtractedData(BaseModel):
+    external_company_name: Optional[str] = Field(default=None, description="帳票の発行元会社名")
+    date: Optional[str] = Field(default=None, description="帳票の日付。YYYY-MM-DD形式")
+    delivery_date: Optional[str] = Field(default=None, description="納品日")
+    customer: Optional[str] = Field(default=None, description="得意先名")
+    customer_type: Optional[str] = Field(default=None, description="own_lease または client")
+    machine_name: Optional[str] = Field(default=None, description="機械名")
+    management_no: Optional[str] = Field(default=None, description="管理番号")
+    site_name: Optional[str] = Field(default=None, description="現場名")
+    parts_list: List[ExternalPartItem] = Field(default_factory=list, description="部品明細一覧")
+    tax_amount: Optional[str] = Field(default=None, description="消費税額")
+    total_amount: Optional[str] = Field(default=None, description="消費税込みの合計金額")
+    other_notes: Optional[str] = Field(default=None, description="備考・特記事項")
+
+
+class ExternalOCRResponse(BaseModel):
+    raw_text: str = Field(description="帳票全体の転記テキスト")
+    extracted_data: ExternalExtractedData

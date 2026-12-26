@@ -62,3 +62,108 @@ class TestGeminiErrorClassification(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestExternalOCR(unittest.IsolatedAsyncioTestCase):
+
+    async def asyncSetUp(self):
+        self.service = GeminiService()
+        self.company = {
+            "id": "nakamura_tire",
+            "name": "有限会社ナカムラタイヤ",
+            "ocr_prompt": "部品明細を正確に読み取る",
+        }
+
+    async def test_external_ocr_success(self):
+        import json
+        from types import SimpleNamespace
+
+        response_data = {
+            "raw_text": "有限会社ナカムラタイヤ",
+            "extracted_data": {
+                "date": "2026-12-25",
+                "parts_list": [],
+                "total_amount": "11000",
+            },
+        }
+
+        with patch.object(
+            self.service.client.aio.models,
+            "generate_content",
+            new_callable=AsyncMock,
+            return_value=SimpleNamespace(text=json.dumps(response_data)),
+        ):
+            result = await self.service.transcribe_external_pdf(
+                b"dummy", self.company
+            )
+
+        self.assertEqual(
+            result["extracted_data"]["external_company_name"],
+            "有限会社ナカムラタイヤ",
+        )
+        self.assertEqual(
+            result["extracted_data"]["total_amount"],
+            "11000",
+        )
+
+    async def test_external_ocr_rejects_non_dict_response(self):
+        from types import SimpleNamespace
+
+        with patch.object(
+            self.service.client.aio.models,
+            "generate_content",
+            new_callable=AsyncMock,
+            return_value=SimpleNamespace(text='["invalid"]'),
+        ):
+            with self.assertRaises(PermanentError):
+                await self.service.transcribe_external_pdf(
+                    b"dummy", self.company
+                )
+
+    async def test_external_ocr_rejects_invalid_extracted_data(self):
+        import json
+        from types import SimpleNamespace
+
+        response_data = {
+            "raw_text": "テスト",
+            "extracted_data": "invalid",
+        }
+
+        with patch.object(
+            self.service.client.aio.models,
+            "generate_content",
+            new_callable=AsyncMock,
+            return_value=SimpleNamespace(text=json.dumps(response_data)),
+        ):
+            with self.assertRaises(PermanentError):
+                await self.service.transcribe_external_pdf(
+                    b"dummy", self.company
+                )
+
+    async def test_external_ocr_429_is_transient(self):
+        with patch.object(
+            self.service.client.aio.models,
+            "generate_content",
+            new_callable=AsyncMock,
+            side_effect=genai_errors.ClientError(
+                429, {"error": {"message": "rate limit"}}
+            ),
+        ):
+            with self.assertRaises(TransientError):
+                await self.service.transcribe_external_pdf(
+                    b"dummy", self.company
+                )
+
+    async def test_external_ocr_401_is_permanent(self):
+        with patch.object(
+            self.service.client.aio.models,
+            "generate_content",
+            new_callable=AsyncMock,
+            side_effect=genai_errors.ClientError(
+                401, {"error": {"message": "unauthorized"}}
+            ),
+        ):
+            with self.assertRaises(PermanentError):
+                await self.service.transcribe_external_pdf(
+                    b"dummy", self.company
+                )

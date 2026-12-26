@@ -97,7 +97,11 @@ class FirestoreService:
         return self._format_doc(doc.to_dict())
 
     async def save_transcription(
-        self, task_id: str, filename: str, result_json: dict
+        self,
+        task_id: str,
+        filename: str,
+        result_json: dict,
+        metadata: dict | None = None,
     ) -> str:
         """解析結果をtask_idをドキュメントIDとして保存"""
         doc_ref = self.db.collection("transcriptions").document(task_id)
@@ -114,6 +118,9 @@ class FirestoreService:
             "extracted_data": result_json.get("extracted_data", {}),
             "created_at": datetime.now(timezone.utc)
         }
+        if metadata:
+            data.update(metadata)
+
         await doc_ref.set(data, merge=True)
         return task_id
 
@@ -136,6 +143,43 @@ class FirestoreService:
             "raw_text": "",
             "extracted_data": {},
             "created_at": datetime.now(timezone.utc)
+        }
+        await doc_ref.set(data, merge=True)
+        return task_id
+
+    async def save_needs_review(
+        self,
+        task_id: str,
+        filename: str,
+        document_type: str,
+        detected_company_name: str | None,
+        classification_status: str,
+        matched_company: dict | None = None,
+    ) -> str:
+        """帳票の識別・会社照合ができない場合に確認待ちとして保存"""
+        doc_ref = self.db.collection("transcriptions").document(task_id)
+        existing = await doc_ref.get()
+
+        if existing.exists and existing.to_dict().get("status") in (
+            "completed", "needs_review"
+        ):
+            return task_id
+
+        matched_company = matched_company or {}
+        now = datetime.now(timezone.utc)
+
+        data = {
+            "id": task_id,
+            "filename": filename,
+            "status": "needs_review",
+            "document_type": document_type,
+            "detected_company_name": detected_company_name,
+            "classification_status": classification_status,
+            "matched_company_id": matched_company.get("id"),
+            "matched_company_name": matched_company.get("name"),
+            "raw_text": "",
+            "extracted_data": {},
+            "updated_at": now,
         }
         await doc_ref.set(data, merge=True)
         return task_id

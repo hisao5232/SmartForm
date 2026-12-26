@@ -12,6 +12,7 @@ from typing import Optional
 
 MACHINES_JSON_PATH = Path("/secrets/machines/machines.json")
 STAFF_JSON_PATH = Path("/secrets/staff/staff.json")
+EXTERNAL_COMPANIES_JSON_PATH = Path("/secrets/external_companies/external_companies.json")
 
 VALID_MACHINE_CATEGORIES = {"重機", "小物", "車両"}
 
@@ -23,7 +24,15 @@ def normalize_key(value) -> str:
     return re.sub(r"[\s\-]", "", s).upper()
 
 def _load_json(filename: str, default):
-    path = MACHINES_JSON_PATH if filename == "machines.json" else STAFF_JSON_PATH
+    paths = {
+        "machines.json": MACHINES_JSON_PATH,
+        "staff.json": STAFF_JSON_PATH,
+        "external_companies.json": EXTERNAL_COMPANIES_JSON_PATH,
+    }
+    path = paths.get(filename)
+    if path is None:
+        raise ValueError(f"未対応のマスターファイルです: {filename}")
+
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
@@ -167,6 +176,79 @@ def get_staff_offices() -> dict:
 
     logging.info(f"[master] staff loaded: {len(staff)}")
     return staff
+
+
+@lru_cache(maxsize=1)
+def get_external_companies() -> tuple:
+    """外部会社マスターを読み込み、会社情報のタプルを返す。"""
+    raw = _load_json("external_companies.json", {"companies": []})
+    if not isinstance(raw, dict):
+        raw = {}
+
+    companies_raw = raw.get("companies", [])
+    if not isinstance(companies_raw, list):
+        companies_raw = []
+
+    companies = []
+    for item in companies_raw:
+        if not isinstance(item, dict):
+            continue
+
+        company_id = str(item.get("id", "")).strip()
+        name = str(item.get("name", "")).strip()
+        aliases_raw = item.get("aliases", [])
+
+        if not company_id or not name:
+            continue
+
+        if not isinstance(aliases_raw, list):
+            aliases_raw = []
+
+        aliases = tuple(
+            str(alias).strip()
+            for alias in aliases_raw
+            if alias is not None and str(alias).strip()
+        )
+
+        ocr_prompt = item.get("ocr_prompt")
+        if not isinstance(ocr_prompt, str):
+            ocr_prompt = ""
+        ocr_prompt = ocr_prompt.strip()
+
+        companies.append({
+            "id": company_id,
+            "name": name,
+            "aliases": aliases,
+            "ocr_prompt": ocr_prompt,
+        })
+
+    logging.info(f"[master] external companies loaded: {len(companies)}")
+    return tuple(companies)
+
+
+def match_external_company(company_name: str) -> dict:
+    """読み取った会社名を照合し、一致状態と会社情報を返す。"""
+    key = normalize_key(company_name)
+
+    if not key:
+        return {"status": "unreadable", "company": None}
+
+    matches = {}
+    for company in get_external_companies():
+        names = (company["name"], *company["aliases"])
+        if any(normalize_key(name) == key for name in names):
+            matches[company["id"]] = company
+
+    if len(matches) == 1:
+        return {
+            "status": "matched",
+            "company": next(iter(matches.values())),
+        }
+
+    if len(matches) > 1:
+        return {"status": "ambiguous", "company": None}
+
+    return {"status": "not_found", "company": None}
 
 def get_staff_names() -> tuple:
     return tuple(get_staff_offices().keys())

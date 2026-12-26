@@ -30,6 +30,10 @@ class TestOCRRetryHandling(unittest.IsolatedAsyncioTestCase):
         firestore.get_task_document = AsyncMock(return_value=None)
         firestore.update_upload_status = AsyncMock()
         gcs.download_bytes = AsyncMock(return_value=b"dummy")
+        gemini.identify_company = AsyncMock(return_value={
+            "document_type": "internal_report",
+            "company_name": None,
+        })
         gemini.transcribe_pdf = AsyncMock(
             side_effect=TransientError("temporary error")
         )
@@ -52,6 +56,10 @@ class TestOCRRetryHandling(unittest.IsolatedAsyncioTestCase):
         firestore.get_task_document = AsyncMock(return_value=None)
         firestore.update_upload_status = AsyncMock()
         gcs.download_bytes = AsyncMock(return_value=b"dummy")
+        gemini.identify_company = AsyncMock(return_value={
+            "document_type": "internal_report",
+            "company_name": None,
+        })
         gemini.transcribe_pdf = AsyncMock(
             side_effect=TransientError("temporary error")
         )

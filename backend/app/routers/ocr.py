@@ -1,5 +1,5 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException, Query, status, Depends, Header
-from app.services.master_data import get_staff_names
+from app.services.master_data import get_staff_names, match_external_company
 from app.task_auth import verify_cloud_task
 from app.services.gemini_service import gemini_service
 from app.services.firestore_service import firestore_service
@@ -142,14 +142,14 @@ async def process_ocr_task(
     try:
         # 1. 完了済みなら再処理しない
         existing = await firestore_service.get_task_document(payload.task_id)
-        if existing and existing.get("status") == "completed":
+        if existing and existing.get("status") in ("completed", "needs_review"):
             logging.info(f"[IDEMPOTENT] Task already completed: {payload.task_id}")
             try:
                 await gcs_service.delete_file(payload.gcs_uri)
             except Exception:
                 logging.exception("GCS cleanup failed for completed task")
             return {
-                "status": "success",
+                "status": existing.get("status"),
                 "doc_id": payload.task_id,
                 "filename": payload.filename
             }
@@ -161,7 +161,62 @@ async def process_ocr_task(
             retry_count=retry_count,
         )
         pdf_bytes = await gcs_service.download_bytes(payload.gcs_uri)
-        result_json = await gemini_service.transcribe_pdf(pdf_bytes)
+        identification = await gemini_service.identify_company(pdf_bytes)
+        document_type = identification.get("document_type")
+        company_name = identification.get("company_name")
+        metadata = {"document_type": document_type}
+
+        if document_type == "internal_report":
+            result_json = await gemini_service.transcribe_pdf(pdf_bytes)
+
+        elif document_type == "external_document":
+            match = match_external_company(company_name)
+            if match["status"] != "matched":
+                await firestore_service.save_needs_review(
+                    task_id=payload.task_id,
+                    filename=payload.filename,
+                    document_type=document_type,
+                    detected_company_name=company_name,
+                    classification_status=match["status"],
+                )
+                try:
+                    await gcs_service.delete_file(payload.gcs_uri)
+                except Exception:
+                    logging.exception("GCS cleanup failed for needs_review task")
+                return {
+                    "status": "needs_review",
+                    "doc_id": payload.task_id,
+                    "filename": payload.filename,
+                }
+
+            company = match["company"]
+            result_json = await gemini_service.transcribe_external_pdf(
+                pdf_bytes, company
+            )
+            metadata.update({
+                "detected_company_name": company_name,
+                "classification_status": "matched",
+                "matched_company_id": company["id"],
+                "matched_company_name": company["name"],
+            })
+
+        else:
+            await firestore_service.save_needs_review(
+                task_id=payload.task_id,
+                filename=payload.filename,
+                document_type="unknown",
+                detected_company_name=None,
+                classification_status="unreadable",
+            )
+            try:
+                await gcs_service.delete_file(payload.gcs_uri)
+            except Exception:
+                logging.exception("GCS cleanup failed for unknown document")
+            return {
+                "status": "needs_review",
+                "doc_id": payload.task_id,
+                "filename": payload.filename,
+            }
 
         # 3. 日付をISO形式に整える
         extracted_data = result_json.get("extracted_data", {})
@@ -177,7 +232,8 @@ async def process_ocr_task(
         doc_id = await firestore_service.save_transcription(
             task_id=payload.task_id,
             filename=payload.filename,
-            result_json=result_json
+            result_json=result_json,
+            metadata=metadata,
         )
 
         # 5. GCS一時ファイル削除

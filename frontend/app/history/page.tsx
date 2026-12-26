@@ -11,6 +11,7 @@ interface UploadHistoryItem {
   user_name?: string;
   uploaded_at?: string;
   status: string;
+  detected_company_name?: string;
   retry_count?: number;
   error?: string;
   extracted_data?: {
@@ -29,6 +30,7 @@ const statusLabels: Record<string, string> = {
   processing: '処理中',
   retrying: '再試行中',
   completed: '完了',
+  needs_review: '確認待ち',
   failed: '失敗',
 };
 
@@ -37,6 +39,7 @@ const statusColors: Record<string, string> = {
   processing: 'bg-blue-100 text-blue-700',
   retrying: 'bg-amber-100 text-amber-700',
   completed: 'bg-green-100 text-green-700',
+  needs_review: 'bg-amber-100 text-amber-800',
   failed: 'bg-red-100 text-red-700',
 };
 
@@ -207,6 +210,7 @@ export default function HistoryPage() {
                 <th className="px-4 py-3">アップロード日時</th>
                 <th className="px-4 py-3">ログインユーザー</th>
                 <th className="px-4 py-3">ファイル名</th>
+                <th className="px-4 py-3">検出会社名</th>
                 <th className="px-4 py-3">報告書No</th>
                 <th className="px-4 py-3">機械名</th>
                 <th className="px-4 py-3">管理番号</th>
@@ -226,6 +230,9 @@ export default function HistoryPage() {
                   </td>
                   <td className="max-w-[220px] truncate px-4 py-3">
                     {item.filename}
+                  </td>
+                  <td className="px-4 py-3">
+                    {item.detected_company_name || '-'}
                   </td>
                   <td className="px-4 py-3">
                     {item.extracted_data?.receipt_no || '-'}
