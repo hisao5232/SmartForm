@@ -16,11 +16,9 @@ SUPPORTED_TYPES = {
 
 def select_ocr_pages(classification: dict) -> dict:
     """
-    ページ分類結果からOCR対象を決定する。
+    ページ分類結果から社内・外部それぞれのOCR対象ページを決定する。
 
-    社内修理報告書が存在する場合は社内報告書を優先する。
-    存在しない場合だけ外部報告書を対象にする。
-    修理受品書などは常に除外する。
+    repair_receipt、other、unknownはOCR対象から除外する。
     """
     pages = classification.get("pages")
 
@@ -55,34 +53,61 @@ def select_ocr_pages(classification: dict) -> dict:
         seen_page_numbers.add(page_number)
         normalized_pages.append(page)
 
+    normalized_pages.sort(key=lambda page: page["page_number"])
+
     internal_pages = [
         page for page in normalized_pages
         if page["document_type"] == "internal_report"
     ]
+    external_pages = [
+        page for page in normalized_pages
+        if page["document_type"] == "external_report"
+    ]
 
-    if internal_pages:
-        selected_type = "internal_report"
-        selected_pages = internal_pages
+    internal_page_numbers = [
+        page["page_number"] for page in internal_pages
+    ]
+    external_page_numbers = [
+        page["page_number"] for page in external_pages
+    ]
+
+    external_company_names = [
+        page["issuer_company_name"].strip()
+        for page in external_pages
+        if isinstance(page.get("issuer_company_name"), str)
+        and page["issuer_company_name"].strip()
+    ]
+
+    excluded_page_numbers = [
+        page["page_number"]
+        for page in normalized_pages
+        if page["document_type"] not in (
+            "internal_report",
+            "external_report",
+        )
+    ]
+
+    if internal_pages and external_pages:
+        document_type = "mixed"
+    elif internal_pages:
+        document_type = "internal_report"
+    elif external_pages:
+        document_type = "external_report"
     else:
-        selected_type = "external_report"
-        selected_pages = [
-            page for page in normalized_pages
-            if page["document_type"] == "external_report"
-        ]
+        document_type = "unknown"
 
-    selected_pages.sort(key=lambda page: page["page_number"])
+    # 既存呼び出し元との互換性のため、従来のキーも維持する。
+    selected_page_numbers = sorted(
+        internal_page_numbers + external_page_numbers
+    )
 
     return {
-        "document_type": selected_type if selected_pages else "unknown",
-        "page_numbers": [
-            page["page_number"] for page in selected_pages
-        ],
-        "company_names": [
-            page["issuer_company_name"].strip()
-            for page in selected_pages
-            if selected_type == "external_report"
-            and isinstance(page.get("issuer_company_name"), str)
-            and page["issuer_company_name"].strip()
-        ],
+        "document_type": document_type,
+        "page_numbers": selected_page_numbers,
+        "company_names": external_company_names,
+        "internal_page_numbers": internal_page_numbers,
+        "external_page_numbers": external_page_numbers,
+        "external_company_names": external_company_names,
+        "excluded_page_numbers": excluded_page_numbers,
         "pages": normalized_pages,
     }

@@ -169,19 +169,47 @@ async def process_ocr_task(
         selection = select_ocr_pages(classification)
 
         document_type = selection["document_type"]
+        internal_page_numbers = selection["internal_page_numbers"]
+        external_page_numbers = selection["external_page_numbers"]
         page_numbers = selection["page_numbers"]
+
+        stored_document_type = {
+            "internal_report": "internal_report",
+            "external_report": "external_document",
+            "mixed": "mixed",
+        }.get(document_type, "unknown")
+
         metadata = {
-            "document_type": (
-                "internal_report"
-                if document_type == "internal_report"
-                else "external_document"
-                if document_type == "external_report"
-                else "unknown"
-            ),
+            "document_type": stored_document_type,
             "selected_page_numbers": page_numbers,
         }
 
-        # OCR対象ページがない場合は確認対象にする
+        if document_type == "mixed":
+            metadata.update({
+                "internal_page_numbers": internal_page_numbers,
+                "external_page_numbers": external_page_numbers,
+                "excluded_page_numbers": selection["excluded_page_numbers"],
+            })
+
+        # 社内・外部の報告書が混在している場合はOCRせず確認待ちにする
+        if document_type == "mixed":
+            await firestore_service.save_needs_review(
+                task_id=payload.task_id,
+                filename=payload.filename,
+                document_type="mixed",
+                detected_company_name=None,
+                classification_status="mixed",
+            )
+            try:
+                await gcs_service.delete_file(payload.gcs_uri)
+            except Exception:
+                logging.exception("GCS cleanup failed for mixed document")
+            return {
+                "status": "needs_review",
+                "doc_id": payload.task_id,
+                "filename": payload.filename,
+            }
+
         if document_type == "unknown" or not page_numbers:
             await firestore_service.save_needs_review(
                 task_id=payload.task_id,
@@ -200,17 +228,14 @@ async def process_ocr_task(
                 "filename": payload.filename,
             }
 
-        # 2. 選択したページだけでPDFを作成
-        selected_pdf = extract_pdf_pages(pdf_bytes, page_numbers)
+        # 外部ページがある場合は、OCR開始前に発行会社を照合する
+        company = None
+        company_name = None
 
-        if document_type == "internal_report":
-            result_json = await gemini_service.transcribe_pdf(selected_pdf)
-
-        elif document_type == "external_report":
-            # 発行会社名は選択された外部帳票ページからのみ取得する
+        if external_page_numbers:
             company_names = sorted({
                 name.strip()
-                for name in selection["company_names"]
+                for name in selection["external_company_names"]
                 if isinstance(name, str) and name.strip()
             })
 
@@ -260,9 +285,7 @@ async def process_ocr_task(
                 }
 
             company = match["company"]
-            result_json = await gemini_service.transcribe_external_pdf(
-                selected_pdf, company
-            )
+
             metadata.update({
                 "detected_company_name": company_name,
                 "classification_status": "matched",
@@ -270,20 +293,58 @@ async def process_ocr_task(
                 "matched_company_name": company["name"],
             })
 
-        else:
-            raise PermanentError(
-                f"Unsupported selected document type: {document_type}"
+        # 社内ページと外部ページを独立したPDFに分けてOCRする
+        if internal_page_numbers:
+            internal_pdf = extract_pdf_pages(
+                pdf_bytes, internal_page_numbers
             )
+            internal_result = await gemini_service.transcribe_pdf(
+                internal_pdf
+            )
+        else:
+            internal_result = None
 
-        # 3. 日付をISO形式に整える
-        extracted_data = result_json.get("extracted_data", {})
-        if extracted_data and extracted_data.get("date"):
-            try:
-                extracted_data["date"] = datetime.strptime(
-                    str(extracted_data["date"]), "%Y-%m-%d"
-                ).date().isoformat()
-            except (ValueError, TypeError):
-                pass
+        if external_page_numbers:
+            external_pdf = extract_pdf_pages(
+                pdf_bytes, external_page_numbers
+            )
+            external_result = await gemini_service.transcribe_external_pdf(
+                external_pdf, company
+            )
+        else:
+            external_result = None
+
+        # 保存用の基本データを決定する
+        if document_type == "external_report":
+            result_json = external_result
+        else:
+            result_json = internal_result
+
+        # OCR結果の日付をISO形式に整える
+        def normalize_date(result):
+            if not result:
+                return
+
+            extracted_data = result.get("extracted_data", {})
+            if extracted_data and extracted_data.get("date"):
+                try:
+                    extracted_data["date"] = datetime.strptime(
+                        str(extracted_data["date"]), "%Y-%m-%d"
+                    ).date().isoformat()
+                except (ValueError, TypeError):
+                    pass
+
+        normalize_date(internal_result)
+        normalize_date(external_result)
+
+        # 外部OCR結果は専用フィールドにも保存する
+        if external_result:
+            metadata.update({
+                "external_raw_text": external_result.get("raw_text", ""),
+                "external_extracted_data": external_result.get(
+                    "extracted_data", {}
+                ),
+            })
 
         # 4. Firestore保存
         doc_id = await firestore_service.save_transcription(

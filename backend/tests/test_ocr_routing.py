@@ -163,6 +163,8 @@ async def test_external_document_uses_company_specific_ocr():
         "classification_status": "matched",
         "matched_company_id": "vendor_001",
         "matched_company_name": "株式会社テスト商会",
+        "external_raw_text": "外部帳票",
+        "external_extracted_data": {},
     }
 
 
@@ -370,6 +372,69 @@ async def test_needs_review_task_is_not_processed_again():
 
     assert result["status"] == "needs_review"
     classify_pages.assert_not_awaited()
+    transcribe_pdf.assert_not_awaited()
+    transcribe_external_pdf.assert_not_awaited()
+    delete_file.assert_awaited_once_with(payload.gcs_uri)
+
+
+@pytest.mark.asyncio
+async def test_mixed_internal_and_external_reports_go_to_needs_review():
+    payload = ocr.TaskPayload(
+        gcs_uri="gs://test-bucket/mixed.pdf",
+        filename="mixed.pdf",
+        task_id="mixed-task",
+    )
+
+    with patch.object(
+        ocr.firestore_service, "get_task_document",
+        new_callable=AsyncMock, return_value=None
+    ), patch.object(
+        ocr.firestore_service, "update_upload_status",
+        new_callable=AsyncMock
+    ), patch.object(
+        ocr.firestore_service, "save_needs_review",
+        new_callable=AsyncMock
+    ) as save_needs_review, patch.object(
+        ocr.gcs_service, "download_bytes",
+        new_callable=AsyncMock, return_value=make_test_pdf(3)
+    ), patch.object(
+        ocr.gcs_service, "delete_file",
+        new_callable=AsyncMock
+    ) as delete_file, patch.object(
+        ocr.gemini_service, "classify_pages",
+        new_callable=AsyncMock,
+        return_value=make_classification(
+            {"page_number": 1, "document_type": "internal_report"},
+            {
+                "page_number": 2,
+                "document_type": "external_report",
+                "issuer_company_name": "株式会社テスト商会",
+            },
+            {"page_number": 3, "document_type": "repair_receipt"},
+        )
+    ), patch.object(
+        ocr, "match_external_company"
+    ) as match_external_company, patch.object(
+        ocr.gemini_service, "transcribe_pdf",
+        new_callable=AsyncMock
+    ) as transcribe_pdf, patch.object(
+        ocr.gemini_service, "transcribe_external_pdf",
+        new_callable=AsyncMock
+    ) as transcribe_external_pdf:
+
+        result = await ocr.process_ocr_task(
+            payload, task_claims={}, retry_count=0
+        )
+
+    assert result["status"] == "needs_review"
+    save_needs_review.assert_awaited_once_with(
+        task_id="mixed-task",
+        filename="mixed.pdf",
+        document_type="mixed",
+        detected_company_name=None,
+        classification_status="mixed",
+    )
+    match_external_company.assert_not_called()
     transcribe_pdf.assert_not_awaited()
     transcribe_external_pdf.assert_not_awaited()
     delete_file.assert_awaited_once_with(payload.gcs_uri)
