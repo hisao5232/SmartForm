@@ -219,9 +219,13 @@ async def test_unregistered_external_company_goes_to_needs_review():
         document_type="external_document",
         detected_company_name="未登録会社",
         classification_status="not_found",
+        gcs_uri=payload.gcs_uri,
+        internal_page_numbers=[],
+        external_page_numbers=[1],
+        excluded_page_numbers=[],
     )
     transcribe_external_pdf.assert_not_awaited()
-    delete_file.assert_awaited_once_with(payload.gcs_uri)
+    delete_file.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -275,10 +279,14 @@ async def test_unknown_document_type_goes_to_needs_review():
         document_type="unknown",
         detected_company_name=None,
         classification_status="unreadable",
+        gcs_uri=payload.gcs_uri,
+        internal_page_numbers=[],
+        external_page_numbers=[],
+        excluded_page_numbers=[1],
     )
     transcribe_pdf.assert_not_awaited()
     transcribe_external_pdf.assert_not_awaited()
-    delete_file.assert_awaited_once_with(payload.gcs_uri)
+    delete_file.assert_not_awaited()
 
 
 @pytest.mark.parametrize("match_status", ["ambiguous", "unreadable"])
@@ -335,9 +343,13 @@ async def test_external_company_without_unique_match_goes_to_needs_review(
         document_type="external_document",
         detected_company_name="判定困難な会社",
         classification_status=match_status,
+        gcs_uri=payload.gcs_uri,
+        internal_page_numbers=[],
+        external_page_numbers=[1],
+        excluded_page_numbers=[],
     )
     transcribe_external_pdf.assert_not_awaited()
-    delete_file.assert_awaited_once_with(payload.gcs_uri)
+    delete_file.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -374,7 +386,7 @@ async def test_needs_review_task_is_not_processed_again():
     classify_pages.assert_not_awaited()
     transcribe_pdf.assert_not_awaited()
     transcribe_external_pdf.assert_not_awaited()
-    delete_file.assert_awaited_once_with(payload.gcs_uri)
+    delete_file.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -433,8 +445,12 @@ async def test_mixed_internal_and_external_reports_go_to_needs_review():
         document_type="mixed",
         detected_company_name=None,
         classification_status="mixed",
+        gcs_uri=payload.gcs_uri,
+        internal_page_numbers=[1],
+        external_page_numbers=[2],
+        excluded_page_numbers=[3],
     )
     match_external_company.assert_not_called()
     transcribe_pdf.assert_not_awaited()
     transcribe_external_pdf.assert_not_awaited()
-    delete_file.assert_awaited_once_with(payload.gcs_uri)
+    delete_file.assert_not_awaited()

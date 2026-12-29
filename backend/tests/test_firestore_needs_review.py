@@ -37,6 +37,10 @@ async def test_save_needs_review(firestore_service):
         document_type="external_document",
         detected_company_name="未登録会社",
         classification_status="not_found",
+        gcs_uri="gs://test-bucket/temp/test.pdf",
+        internal_page_numbers=[1, 3],
+        external_page_numbers=[2],
+        excluded_page_numbers=[4],
     )
 
     assert result == "test-task"
@@ -47,6 +51,10 @@ async def test_save_needs_review(firestore_service):
     assert data["document_type"] == "external_document"
     assert data["detected_company_name"] == "未登録会社"
     assert data["classification_status"] == "not_found"
+    assert data["gcs_uri"] == "gs://test-bucket/temp/test.pdf"
+    assert data["internal_page_numbers"] == [1, 3]
+    assert data["external_page_numbers"] == [2]
+    assert data["excluded_page_numbers"] == [4]
     assert data["matched_company_id"] is None
     assert data["matched_company_name"] is None
     assert data["extracted_data"] == {}
@@ -95,3 +103,35 @@ async def test_save_needs_review_does_not_overwrite_existing(
 
     assert result == "test-task"
     doc_ref.set.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_get_upload_history_excludes_gcs_uri(firestore_service):
+    service, _ = firestore_service
+
+    source_data = {
+        "id": "test-task",
+        "filename": "test.pdf",
+        "status": "needs_review",
+        "gcs_uri": "gs://test-bucket/temp/test.pdf",
+    }
+    doc = SimpleNamespace(
+        id="test-task",
+        to_dict=lambda: source_data.copy(),
+    )
+
+    query = Mock()
+    query.limit.return_value = query
+    query.get = AsyncMock(return_value=[doc])
+
+    collection = Mock()
+    collection.order_by.return_value = query
+    service.db.collection.return_value = collection
+
+    result = await service.get_upload_history(limit=10)
+
+    assert len(result["items"]) == 1
+    assert result["items"][0]["id"] == "test-task"
+    assert result["items"][0]["filename"] == "test.pdf"
+    assert "gcs_uri" not in result["items"][0]
+    assert result["next_cursor"] is None

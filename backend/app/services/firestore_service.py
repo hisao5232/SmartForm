@@ -1,5 +1,6 @@
 from google.cloud import firestore
 from datetime import datetime, timezone
+import uuid
 import re
 
 
@@ -84,6 +85,10 @@ class FirestoreService:
         docs = await query.get()
         items = [self._format_doc(doc.to_dict()) for doc in docs]
 
+        # GCS URIは内部情報のため、履歴APIのレスポンスには含めない
+        for item in items:
+            item.pop("gcs_uri", None)
+
         return {
             "items": items,
             "next_cursor": docs[-1].id if len(docs) == limit else None,
@@ -155,6 +160,10 @@ class FirestoreService:
         detected_company_name: str | None,
         classification_status: str,
         matched_company: dict | None = None,
+        gcs_uri: str | None = None,
+        internal_page_numbers: list[int] | None = None,
+        external_page_numbers: list[int] | None = None,
+        excluded_page_numbers: list[int] | None = None,
     ) -> str:
         """帳票の識別・会社照合ができない場合に確認待ちとして保存"""
         doc_ref = self.db.collection("transcriptions").document(task_id)
@@ -177,12 +186,176 @@ class FirestoreService:
             "classification_status": classification_status,
             "matched_company_id": matched_company.get("id"),
             "matched_company_name": matched_company.get("name"),
+            "gcs_uri": gcs_uri,
+            "internal_page_numbers": internal_page_numbers or [],
+            "external_page_numbers": external_page_numbers or [],
+            "excluded_page_numbers": excluded_page_numbers or [],
             "raw_text": "",
             "extracted_data": {},
             "updated_at": now,
         }
         await doc_ref.set(data, merge=True)
         return task_id
+
+    async def queue_manual_ocr_retry(
+        self,
+        task_id: str,
+        selected_type: str,
+        company_id: str | None = None,
+        company_name: str | None = None,
+    ) -> dict:
+        """確認待ち書類の手動再OCRをトランザクションで受付する。"""
+        if selected_type not in ("internal", "external"):
+            return {"accepted": False, "reason": "invalid_type"}
+
+        request_id = str(uuid.uuid4())
+        doc_ref = self.db.collection("transcriptions").document(task_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _queue(transaction):
+            snapshots = transaction.get(doc_ref)
+            snapshot = await snapshots.__anext__()
+
+            if not snapshot.exists:
+                return {"accepted": False, "reason": "not_found"}
+
+            data = snapshot.to_dict() or {}
+
+            if data.get("status") != "needs_review":
+                return {"accepted": False, "reason": "invalid_status"}
+
+            gcs_uri = data.get("gcs_uri")
+            if not isinstance(gcs_uri, str) or not gcs_uri.strip():
+                return {"accepted": False, "reason": "missing_gcs_uri"}
+
+            page_field = (
+                "internal_page_numbers"
+                if selected_type == "internal"
+                else "external_page_numbers"
+            )
+            page_numbers = data.get(page_field) or []
+
+            if not isinstance(page_numbers, list) or not page_numbers:
+                return {"accepted": False, "reason": "no_pages"}
+
+            if selected_type == "external" and not company_id:
+                return {"accepted": False, "reason": "missing_company"}
+
+            now = datetime.now(timezone.utc)
+            transaction.update(
+                doc_ref,
+                {
+                    "status": "queued",
+                    "manual_retry": True,
+                    "retry_selected_type": selected_type,
+                    "retry_company_id": company_id,
+                    "retry_company_name": company_name,
+                    "retry_page_numbers": page_numbers,
+                    "retry_request_id": request_id,
+                    "updated_at": now,
+                },
+            )
+
+            return {
+                "accepted": True,
+                "gcs_uri": gcs_uri,
+                "filename": data.get("filename"),
+                "page_numbers": page_numbers,
+                "selected_type": selected_type,
+                "company_id": company_id,
+                "company_name": company_name,
+                "request_id": request_id,
+            }
+
+        return await _queue(transaction)
+
+    async def rollback_manual_ocr_retry(
+        self,
+        task_id: str,
+        request_id: str,
+    ) -> bool:
+        """Cloud Tasks登録失敗時、同じ受付リクエストの状態だけを戻す。"""
+        doc_ref = self.db.collection("transcriptions").document(task_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _rollback(transaction):
+            snapshots = transaction.get(doc_ref)
+            snapshot = await snapshots.__anext__()
+
+            if not snapshot.exists:
+                return False
+
+            data = snapshot.to_dict() or {}
+
+            if (
+                data.get("status") != "queued"
+                or data.get("retry_request_id") != request_id
+            ):
+                return False
+
+            transaction.update(
+                doc_ref,
+                {
+                    "status": "needs_review",
+                    "manual_retry": False,
+                    "retry_selected_type": None,
+                    "retry_company_id": None,
+                    "retry_company_name": None,
+                    "retry_page_numbers": [],
+                    "retry_request_id": None,
+                    "updated_at": datetime.now(timezone.utc),
+                },
+            )
+            return True
+
+        return await _rollback(transaction)
+
+    async def restore_manual_retry_to_review(
+        self,
+        task_id: str,
+        request_id: str,
+        error: str,
+    ) -> bool:
+        """手動再OCRの最終失敗時、元PDFを保持して確認待ちに戻す。"""
+        doc_ref = self.db.collection("transcriptions").document(task_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _restore(transaction):
+            snapshots = transaction.get(doc_ref)
+            snapshot = await snapshots.__anext__()
+
+            if not snapshot.exists:
+                return False
+
+            data = snapshot.to_dict() or {}
+
+            if (
+                data.get("status") != "processing"
+                or data.get("manual_retry") is not True
+                or data.get("retry_request_id") != request_id
+            ):
+                return False
+
+            transaction.update(
+                doc_ref,
+                {
+                    "status": "needs_review",
+                    "manual_retry": False,
+                    "retry_selected_type": None,
+                    "retry_company_id": None,
+                    "retry_company_name": None,
+                    "retry_page_numbers": [],
+                    "retry_request_id": None,
+                    "error": error,
+                    "updated_at": datetime.now(timezone.utc),
+                },
+            )
+            return True
+
+        return await _restore(transaction)
 
     async def get_documents(self, limit: int = 20) -> list:
         """
