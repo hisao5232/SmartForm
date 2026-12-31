@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -21,17 +21,13 @@ def retry_context():
     return service, doc_ref, transaction
 
 
-def setup_snapshot(transaction, data, exists=True):
-    async def snapshots():
-        yield SimpleNamespace(
+def setup_snapshot(doc_ref, data, exists=True):
+    doc_ref.get = AsyncMock(
+        return_value=SimpleNamespace(
             exists=exists,
             to_dict=lambda: data,
         )
-
-    async def get_snapshot(doc_ref):
-        return snapshots()
-
-    transaction.get.side_effect = get_snapshot
+    )
 
 
 @pytest.mark.asyncio
@@ -39,7 +35,7 @@ async def test_queue_internal_retry(retry_context):
     service, doc_ref, transaction = retry_context
 
     setup_snapshot(
-        transaction,
+        doc_ref,
         {
             "status": "needs_review",
             "gcs_uri": "gs://test-bucket/temp/test.pdf",
@@ -73,7 +69,7 @@ async def test_queue_external_retry(retry_context):
     service, doc_ref, transaction = retry_context
 
     setup_snapshot(
-        transaction,
+        doc_ref,
         {
             "status": "needs_review",
             "gcs_uri": "gs://test-bucket/temp/test.pdf",
@@ -143,7 +139,7 @@ async def test_reject_invalid_retry(
     retry_context, data, selected_type, company_id, reason
 ):
     service, doc_ref, transaction = retry_context
-    setup_snapshot(transaction, data)
+    setup_snapshot(doc_ref, data)
 
     with patch(
         "app.services.firestore_service.firestore.async_transactional",
@@ -162,7 +158,7 @@ async def test_reject_invalid_retry(
 @pytest.mark.asyncio
 async def test_reject_missing_document(retry_context):
     service, doc_ref, transaction = retry_context
-    setup_snapshot(transaction, None, exists=False)
+    setup_snapshot(doc_ref, None, exists=False)
 
     with patch(
         "app.services.firestore_service.firestore.async_transactional",
@@ -198,7 +194,7 @@ async def test_reject_invalid_selected_type(retry_context):
 async def test_rollback_manual_retry_success(retry_context):
     service, doc_ref, transaction = retry_context
     setup_snapshot(
-        transaction,
+        doc_ref,
         {
             "status": "queued",
             "retry_request_id": "request-123",
@@ -239,7 +235,7 @@ async def test_rollback_manual_retry_success(retry_context):
 )
 async def test_rollback_manual_retry_rejects_mismatch(retry_context, data):
     service, doc_ref, transaction = retry_context
-    setup_snapshot(transaction, data)
+    setup_snapshot(doc_ref, data)
 
     with patch(
         "app.services.firestore_service.firestore.async_transactional",
@@ -257,7 +253,7 @@ async def test_rollback_manual_retry_rejects_mismatch(retry_context, data):
 @pytest.mark.asyncio
 async def test_rollback_manual_retry_missing_document(retry_context):
     service, doc_ref, transaction = retry_context
-    setup_snapshot(transaction, None, exists=False)
+    setup_snapshot(doc_ref, None, exists=False)
 
     with patch(
         "app.services.firestore_service.firestore.async_transactional",
@@ -276,7 +272,7 @@ async def test_rollback_manual_retry_missing_document(retry_context):
 async def test_restore_manual_retry_to_review_success(retry_context):
     service, doc_ref, transaction = retry_context
     setup_snapshot(
-        transaction,
+        doc_ref,
         {
             "status": "processing",
             "manual_retry": True,
@@ -328,7 +324,7 @@ async def test_restore_manual_retry_to_review_success(retry_context):
 )
 async def test_restore_manual_retry_rejects_mismatch(retry_context, data):
     service, doc_ref, transaction = retry_context
-    setup_snapshot(transaction, data)
+    setup_snapshot(doc_ref, data)
 
     with patch(
         "app.services.firestore_service.firestore.async_transactional",
@@ -347,7 +343,7 @@ async def test_restore_manual_retry_rejects_mismatch(retry_context, data):
 @pytest.mark.asyncio
 async def test_restore_manual_retry_missing_document(retry_context):
     service, doc_ref, transaction = retry_context
-    setup_snapshot(transaction, None, exists=False)
+    setup_snapshot(doc_ref, None, exists=False)
 
     with patch(
         "app.services.firestore_service.firestore.async_transactional",
