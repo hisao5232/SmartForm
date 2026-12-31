@@ -28,7 +28,10 @@ def setup_snapshot(transaction, data, exists=True):
             to_dict=lambda: data,
         )
 
-    transaction.get.side_effect = lambda doc_ref: snapshots()
+    async def get_snapshot(doc_ref):
+        return snapshots()
+
+    transaction.get.side_effect = get_snapshot
 
 
 @pytest.mark.asyncio

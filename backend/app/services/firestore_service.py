@@ -214,7 +214,7 @@ class FirestoreService:
 
         @firestore.async_transactional
         async def _queue(transaction):
-            snapshots = transaction.get(doc_ref)
+            snapshots = await transaction.get(doc_ref)
             snapshot = await snapshots.__anext__()
 
             if not snapshot.exists:
@@ -281,7 +281,7 @@ class FirestoreService:
 
         @firestore.async_transactional
         async def _rollback(transaction):
-            snapshots = transaction.get(doc_ref)
+            snapshots = await transaction.get(doc_ref)
             snapshot = await snapshots.__anext__()
 
             if not snapshot.exists:
@@ -324,7 +324,7 @@ class FirestoreService:
 
         @firestore.async_transactional
         async def _restore(transaction):
-            snapshots = transaction.get(doc_ref)
+            snapshots = await transaction.get(doc_ref)
             snapshot = await snapshots.__anext__()
 
             if not snapshot.exists:
