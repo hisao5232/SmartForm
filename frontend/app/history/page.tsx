@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/AuthProvider';
 import Header from '@/app/components/Header';
+import PdfPreview from './PdfPreview';
 
 interface UploadHistoryItem {
   id: string;
@@ -191,6 +192,12 @@ export default function HistoryPage() {
         }
 
         const blob = await res.blob();
+
+        console.log('PDF preview:', {
+          type: blob.type,
+          size: blob.size,
+        });
+
         objectUrl = URL.createObjectURL(blob);
 
         if (!cancelled) {
@@ -534,13 +541,7 @@ export default function HistoryPage() {
                   </p>
                 )}
 
-                {previewUrl && (
-                  <iframe
-                    title={`${previewItem.filename} のPDFプレビュー`}
-                    src={previewUrl}
-                    className="h-[45vh] w-full rounded-lg border bg-white sm:h-[55vh]"
-                  />
-                )}
+                {previewUrl && <PdfPreview src={previewUrl} />}
               </div>
 
               <div className="shrink-0 space-y-4 overflow-y-auto border-t bg-white p-4">
