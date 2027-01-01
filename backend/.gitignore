@@ -1,3 +1,6 @@
 app/private/
 .env
 .env.*
+
+# Private master data (do not commit)
+/private/

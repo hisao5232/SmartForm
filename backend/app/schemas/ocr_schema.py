@@ -174,8 +174,8 @@ class ExternalPartItem(BaseModel):
     part_name: Optional[str] = Field(default=None, description="部品名")
     part_no: Optional[str] = Field(default=None, description="部品番号")
     quantity: Optional[str] = Field(default=None, description="数量・個数")
-    unit_price: Optional[str] = Field(default=None, description="部品の単価")
-    amount: Optional[str] = Field(default=None, description="数量を掛けた部品の金額")
+    unit_price: Optional[str] = Field(default=None, description="帳票の単価欄に印字された単価。独自計算しない")
+    amount: Optional[str] = Field(default=None, description="帳票に印字された当該明細行の金額。数量と単価から計算しない")
 
 
 class ExternalExtractedData(BaseModel):
