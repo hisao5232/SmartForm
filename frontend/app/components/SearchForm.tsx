@@ -248,11 +248,11 @@ export default function SearchForm({
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">使用部品</label>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">部品・請求明細</label>
           <input
             type="text"
             name="part_name"
-            placeholder="品名・部品名で検索 ..."
+            placeholder="品名・作業内容などで検索 ..."
             value={searchParams.part_name}
             onChange={handleChange}
             className="w-full p-2.5 border border-slate-300 rounded-lg text-slate-800 bg-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
@@ -260,7 +260,7 @@ export default function SearchForm({
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">部品番号</label>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">部品番号（内部・外注）</label>
           <input
             type="text"
             name="part_no"

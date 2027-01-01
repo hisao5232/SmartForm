@@ -472,15 +472,21 @@ class FirestoreService:
                         break
                 elif key == "part_name":
                     keywords = [kw.lower() for kw in re.split(r'\s+', target_val_str) if kw]
-                    parts_list = extracted.get("parts_list", [])
+                    internal_parts = extracted.get("parts_list", [])
+                    external_data = data.get("external_extracted_data") or {}
+                    external_parts = external_data.get("parts_list", []) if isinstance(external_data, dict) else []
+                    parts_lists = [internal_parts, external_parts]
                     part_found = False
-                    if isinstance(parts_list, list):
-                        for part in parts_list:
-                            if isinstance(part, dict):
-                                name = str(part.get("part_name") or "").lower()
-                                if any(kw in name for kw in keywords):
-                                    part_found = True
-                                    break
+                    for parts_list in parts_lists:
+                        if isinstance(parts_list, list):
+                            for part in parts_list:
+                                if isinstance(part, dict):
+                                    name = str(part.get("part_name") or "").lower()
+                                    if any(kw in name for kw in keywords):
+                                        part_found = True
+                                        break
+                        if part_found:
+                            break
                     if not part_found:
                         is_match = False
                         break
@@ -488,15 +494,21 @@ class FirestoreService:
                 # 新規追加: 部品番号での検索（part_nameと同じパターン）
                 elif key == "part_no":
                     keywords = [kw.lower() for kw in re.split(r'\s+', target_val_str) if kw]
-                    parts_list = extracted.get("parts_list", [])
+                    internal_parts = extracted.get("parts_list", [])
+                    external_data = data.get("external_extracted_data") or {}
+                    external_parts = external_data.get("parts_list", []) if isinstance(external_data, dict) else []
+                    parts_lists = [internal_parts, external_parts]
                     part_found = False
-                    if isinstance(parts_list, list):
-                        for part in parts_list:
-                            if isinstance(part, dict):
-                                no = str(part.get("part_no") or "").lower()
-                                if any(kw in no for kw in keywords):
-                                    part_found = True
-                                    break
+                    for parts_list in parts_lists:
+                        if isinstance(parts_list, list):
+                            for part in parts_list:
+                                if isinstance(part, dict):
+                                    no = str(part.get("part_no") or "").lower()
+                                    if any(kw in no for kw in keywords):
+                                        part_found = True
+                                        break
+                        if part_found:
+                            break
                     if not part_found:
                         is_match = False
                         break

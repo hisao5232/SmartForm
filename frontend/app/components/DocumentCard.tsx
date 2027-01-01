@@ -4,6 +4,8 @@ export interface PartItem {
   part_name?: string;
   part_no?: string;
   quantity?: string | number;
+  unit_price?: string | number;
+  amount?: string | number;
   purchase_amount?: string | number;
   billing_amount?: string | number;
   supplier?: string;
@@ -11,6 +13,11 @@ export interface PartItem {
 
 export interface ExtractedData {
   date?: string;
+  delivery_date?: string;
+  external_company_name?: string;
+  tax_amount?: string | number;
+  total_amount?: string | number;
+  other_notes?: string;
   receipt_no?: string;
   customer?: string;
   customer_type?: 'own_lease' | 'client' | string;
@@ -28,7 +35,6 @@ export interface ExtractedData {
   total_billing_amount?: string | number;
   work_time_minutes?: number;
   travel_time_minutes?: number;
-  [key: string]: any;
 }
 
 export interface DocumentData {
@@ -38,6 +44,10 @@ export interface DocumentData {
   error?: string;
   raw_text?: string;
   extracted_data?: ExtractedData;
+  external_extracted_data?: ExtractedData;
+  external_raw_text?: string;
+  document_type?: string;
+  matched_company_name?: string;
   has_tokujiken?: boolean;
   created_at?: string;
   updated_at?: string;
@@ -51,6 +61,14 @@ interface DocumentCardProps {
 
 export default function DocumentCard({ doc, onEdit, onDelete }: DocumentCardProps) {
   const ext = doc.extracted_data || {};
+  const savedExternalData = doc.external_extracted_data;
+  const externalData =
+    savedExternalData && Object.keys(savedExternalData).length > 0
+      ? savedExternalData
+      : doc.document_type === 'external_document'
+        ? ext
+        : undefined;
+  const isExternalOnly = doc.document_type === 'external_document';
   const isFailed = doc.status === 'failed';
 
   // タイトルの表示判定（receipt_no があれば「日報No: XXX」、無ければファイル名）
@@ -133,139 +151,233 @@ export default function DocumentCard({ doc, onEdit, onDelete }: DocumentCardProp
         </div>
       ) : (
         <>
-          {/* 主要データグリッド */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm bg-slate-50/70 p-4 rounded-lg border border-slate-100">
-            <div>
-              <span className="text-xs text-slate-500 font-semibold block">日付</span>
-              <span className="font-medium text-slate-800">{ext.date || '-'}</span>
-            </div>
-            <div>
-              <span className="text-xs text-slate-500 font-semibold block">修理受品書 No</span>
-              <span className="font-medium text-slate-800">{ext.receipt_no || '-'}</span>
-            </div>
-            <div>
-              <span className="text-xs text-slate-500 font-semibold block">得意先名</span>
-              <span className="font-medium text-slate-800">
-                {ext.customer || '-'}
-                {ext.customer_type && (
-                  <span
-                    className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                      ext.customer_type === 'own_lease'
-                        ? 'bg-amber-100 text-amber-700'
-                        : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {ext.customer_type === 'own_lease' ? '自社リース機' : '先方企業'}
-                  </span>
-                )}
-              </span>
-            </div>
-            {/* 新規追加: 現場名の隣に作業場所区分バッジを表示 */}
-            <div>
-              <span className="text-xs text-slate-500 font-semibold block">現場名</span>
-              <span className="font-medium text-slate-800">
-                {ext.site_name || '-'}
-                {ext.repair_location_type && (
-                  <span
-                    className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                      ext.repair_location_type === 'on_site'
-                        ? 'bg-sky-100 text-sky-700'
-                        : 'bg-orange-100 text-orange-700'
-                    }`}
-                  >
-                    {ext.repair_location_type === 'on_site' ? '通常修理' : '出張修理'}
-                  </span>
-                )}
-              </span>
-            </div>
-
-            <div>
-              <span className="text-xs text-slate-500 font-semibold block">特自検の有無</span>
-              <span
-                className={`inline-block rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                  ext.has_tokujiken === true
-                    ? 'bg-emerald-100 text-emerald-700'
-                    : ext.has_tokujiken === false
-                      ? 'bg-slate-100 text-slate-600'
-                      : 'bg-amber-100 text-amber-700'
-                }`}
-              >
-                {ext.has_tokujiken === true
-                  ? '特自検あり'
-                  : ext.has_tokujiken === false
-                    ? '特自検なし'
-                    : '未判定'}
-              </span>
-            </div>
-
-            <div>
-              <span className="text-xs text-slate-500 font-semibold block">担当者名</span>
-              <span className="font-medium text-slate-800">{ext.repair_staff || '-'}</span>
-            </div>
-            <div>
-              <span className="text-xs text-slate-500 font-semibold block">機械名</span>
-              <span className="font-medium text-slate-800">{ext.machine_name || '-'}</span>
-            </div>
-            <div>
-              <span className="text-xs text-slate-500 font-semibold block">管理番号</span>
-              <span className="font-medium text-slate-800">{ext.management_no || '-'}</span>
-            </div>
-            <div>
-              <span className="text-xs text-slate-500 font-semibold block">アワーメーター</span>
-              <span className="font-medium text-slate-800">{ext.hour_meter || '-'}</span>
-            </div>
-            <div>
-              <span className="text-xs text-slate-500 font-semibold block">工賃作業時間</span>
-              <span className="font-medium text-slate-800">{ext.work_time || '-'}</span>
-            </div>
-            <div>
-              <span className="text-xs text-slate-500 font-semibold block">出張費作業時間</span>
-              <span className="font-medium text-slate-800">{ext.travel_time || '-'}</span>
-            </div>
-            <div className="col-span-2">
-              <span className="text-xs text-slate-500 font-semibold block">仕入部品合計</span>
-              <span className="font-bold text-slate-700 text-base">
-                {calculatePartsTotal(ext, 'purchase_amount', 'total_purchase_amount')}
-              </span>
-            </div>
-          </div>
-
-          {/* 使用部品テーブル */}
-          <div>
-            <span className="text-xs font-semibold text-slate-600 block mb-1.5">
-              📦 使用部品リスト
-            </span>
-            {ext.parts_list && ext.parts_list.length > 0 ? (
-              <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                <table className="w-full text-xs text-left text-slate-700">
-                  <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
-                    <tr>
-                      <th className="p-2">使用部品</th>
-                      <th className="p-2 w-24">部品番号</th>
-                      <th className="p-2 w-16 text-right">個数</th>
-                      <th className="p-2 w-24 text-right">仕入金額</th>
-                      <th className="p-2 w-28">部品提供先</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 bg-white">
-                    {ext.parts_list.map((part, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50">
-                        <td className="p-2 font-medium">{part.part_name || '-'}</td>
-                        <td className="p-2">{part.part_no || '-'}</td>
-                        <td className="p-2 text-right">{part.quantity || '-'}</td>
-                        <td className="p-2 text-right">{part.purchase_amount || '-'}</td>
-                        <td className="p-2">{part.supplier || '-'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          {!isExternalOnly && (
+            <>
+            {/* 主要データグリッド */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm bg-slate-50/70 p-4 rounded-lg border border-slate-100">
+              <div>
+                <span className="text-xs text-slate-500 font-semibold block">日付</span>
+                <span className="font-medium text-slate-800">{ext.date || '-'}</span>
               </div>
-            ) : (
-              <p className="text-xs text-slate-400 bg-slate-50 p-2.5 rounded-lg border border-slate-100">
-                使用部品の登録はありません
-              </p>
-            )}
-          </div>
+              <div>
+                <span className="text-xs text-slate-500 font-semibold block">修理受品書 No</span>
+                <span className="font-medium text-slate-800">{ext.receipt_no || '-'}</span>
+              </div>
+              <div>
+                <span className="text-xs text-slate-500 font-semibold block">得意先名</span>
+                <span className="font-medium text-slate-800">
+                  {ext.customer || '-'}
+                  {ext.customer_type && (
+                    <span
+                      className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                        ext.customer_type === 'own_lease'
+                          ? 'bg-amber-100 text-amber-700'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {ext.customer_type === 'own_lease' ? '自社リース機' : '先方企業'}
+                    </span>
+                  )}
+                </span>
+              </div>
+              {/* 新規追加: 現場名の隣に作業場所区分バッジを表示 */}
+              <div>
+                <span className="text-xs text-slate-500 font-semibold block">現場名</span>
+                <span className="font-medium text-slate-800">
+                  {ext.site_name || '-'}
+                  {ext.repair_location_type && (
+                    <span
+                      className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                        ext.repair_location_type === 'on_site'
+                          ? 'bg-sky-100 text-sky-700'
+                          : 'bg-orange-100 text-orange-700'
+                      }`}
+                    >
+                      {ext.repair_location_type === 'on_site' ? '通常修理' : '出張修理'}
+                    </span>
+                  )}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-xs text-slate-500 font-semibold block">特自検の有無</span>
+                <span
+                  className={`inline-block rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                    ext.has_tokujiken === true
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : ext.has_tokujiken === false
+                        ? 'bg-slate-100 text-slate-600'
+                        : 'bg-amber-100 text-amber-700'
+                  }`}
+                >
+                  {ext.has_tokujiken === true
+                    ? '特自検あり'
+                    : ext.has_tokujiken === false
+                      ? '特自検なし'
+                      : '未判定'}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-xs text-slate-500 font-semibold block">担当者名</span>
+                <span className="font-medium text-slate-800">{ext.repair_staff || '-'}</span>
+              </div>
+              <div>
+                <span className="text-xs text-slate-500 font-semibold block">機械名</span>
+                <span className="font-medium text-slate-800">{ext.machine_name || '-'}</span>
+              </div>
+              <div>
+                <span className="text-xs text-slate-500 font-semibold block">管理番号</span>
+                <span className="font-medium text-slate-800">{ext.management_no || '-'}</span>
+              </div>
+              <div>
+                <span className="text-xs text-slate-500 font-semibold block">アワーメーター</span>
+                <span className="font-medium text-slate-800">{ext.hour_meter || '-'}</span>
+              </div>
+              <div>
+                <span className="text-xs text-slate-500 font-semibold block">工賃作業時間</span>
+                <span className="font-medium text-slate-800">{ext.work_time || '-'}</span>
+              </div>
+              <div>
+                <span className="text-xs text-slate-500 font-semibold block">出張費作業時間</span>
+                <span className="font-medium text-slate-800">{ext.travel_time || '-'}</span>
+              </div>
+              <div className="col-span-2">
+                <span className="text-xs text-slate-500 font-semibold block">仕入部品合計</span>
+                <span className="font-bold text-slate-700 text-base">
+                  {calculatePartsTotal(ext, 'purchase_amount', 'total_purchase_amount')}
+                </span>
+              </div>
+            </div>
+
+            {/* 使用部品テーブル */}
+            <div>
+              <span className="text-xs font-semibold text-slate-600 block mb-1.5">
+                📦 使用部品リスト
+              </span>
+              {ext.parts_list && ext.parts_list.length > 0 ? (
+                <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                  <table className="w-full text-xs text-left text-slate-700">
+                    <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
+                      <tr>
+                        <th className="p-2">使用部品</th>
+                        <th className="p-2 w-24">部品番号</th>
+                        <th className="p-2 w-16 text-right">個数</th>
+                        <th className="p-2 w-24 text-right">仕入金額</th>
+                        <th className="p-2 w-28">部品提供先</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 bg-white">
+                      {ext.parts_list.map((part, idx) => (
+                        <tr key={idx} className="hover:bg-slate-50">
+                          <td className="p-2 font-medium">{part.part_name || '-'}</td>
+                          <td className="p-2">{part.part_no || '-'}</td>
+                          <td className="p-2 text-right">{part.quantity || '-'}</td>
+                          <td className="p-2 text-right">{part.purchase_amount || '-'}</td>
+                          <td className="p-2">{part.supplier || '-'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400 bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                  使用部品の登録はありません
+                </p>
+              )}
+            </div>
+            </>
+          )}
+          {externalData && (
+            <section className="space-y-3 rounded-lg border border-sky-200 bg-sky-50/40 p-4">
+              <h4 className="font-bold text-slate-800">外注帳票情報</h4>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500">発行元会社</span>
+                  <span className="font-medium text-slate-800">
+                    {externalData.external_company_name || doc.matched_company_name || '-'}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500">日付</span>
+                  <span className="font-medium text-slate-800">{externalData.date || '-'}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500">納品日</span>
+                  <span className="font-medium text-slate-800">{externalData.delivery_date || '-'}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500">得意先</span>
+                  <span className="font-medium text-slate-800">{externalData.customer || '-'}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500">現場</span>
+                  <span className="font-medium text-slate-800">{externalData.site_name || '-'}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500">機械名</span>
+                  <span className="font-medium text-slate-800">{externalData.machine_name || '-'}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500">管理番号</span>
+                  <span className="font-medium text-slate-800">{externalData.management_no || '-'}</span>
+                </div>
+              </div>
+
+              <div>
+                <span className="mb-1.5 block text-xs font-semibold text-slate-600">外注請求明細</span>
+                {externalData.parts_list && externalData.parts_list.length > 0 ? (
+                  <div className="overflow-x-auto rounded-lg border border-slate-200">
+                    <table className="w-full text-xs text-left text-slate-700">
+                      <thead className="bg-slate-100 font-semibold text-slate-600">
+                        <tr>
+                          <th className="p-2">明細・品名</th>
+                          <th className="p-2">部品番号</th>
+                          <th className="p-2 text-right">数量</th>
+                          <th className="p-2 text-right">単価</th>
+                          <th className="p-2 text-right">行金額</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {externalData.parts_list.map((part, idx) => (
+                          <tr key={idx} className="hover:bg-slate-50">
+                            <td className="p-2 font-medium">{part.part_name || '-'}</td>
+                            <td className="p-2">{part.part_no || '-'}</td>
+                            <td className="p-2 text-right">{part.quantity ?? '-'}</td>
+                            <td className="p-2 text-right">{part.unit_price ?? '-'}</td>
+                            <td className="p-2 text-right">{part.amount ?? '-'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="rounded-lg border border-slate-100 bg-white p-2.5 text-xs text-slate-400">
+                    外注明細の登録はありません
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-6 text-sm">
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500">消費税</span>
+                  <span className="font-medium text-slate-800">{externalData.tax_amount ?? '-'}</span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500">税込合計</span>
+                  <span className="font-bold text-slate-800">{externalData.total_amount ?? '-'}</span>
+                </div>
+              </div>
+
+              {externalData.other_notes && (
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500">備考</span>
+                  <p className="whitespace-pre-wrap text-sm text-slate-700">{externalData.other_notes}</p>
+                </div>
+              )}
+            </section>
+          )}
         </>
       )}
     </div>
